@@ -235,6 +235,47 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
+calibrate_app = _app(
+    help="Tune spolia's own parameters against reference poses, with Optuna.",
+    cls=_GroupRequiringVerb,
+)
+app.add_typer(calibrate_app, name="calibrate")
+
+
+@calibrate_app.command("run")
+def calibrate_run(
+    benchmark: str = typer.Option(
+        None, "--benchmark", help="JSON of known bound poses to score recovery against."
+    ),
+    trials: int = typer.Option(100, "--trials", help="Optuna trial budget."),
+    tune: list[str] = typer.Option(
+        None,
+        "--tune",
+        help="Parameter to tune (repeatable); defaults to the high-leverage set.",
+    ),
+    out: str = typer.Option(None, "--out", help="Where to write calibration.json."),
+) -> None:
+    """Tune scoring weights and cutoffs to maximize pose recovery.
+
+    The objective is recovery of known poses, not the set score: tuning the
+    weights to maximize the score they define would be circular. No re-docking
+    is needed, so a calibration run costs seconds per trial.
+    """
+    from spolia.cli.calibrate_cmd import run_body
+
+    run_command(
+        click.get_current_context(),
+        "calibrate run",
+        lambda ctx: run_body(
+            ctx,
+            benchmark_path=benchmark,
+            trials=trials,
+            tune=list(tune or []),
+            out=out,
+        ),
+    )
+
+
 report_app = _app(
     help="Turn a selection into shareable report artifacts.",
     cls=_GroupRequiringVerb,
