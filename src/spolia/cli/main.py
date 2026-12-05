@@ -223,6 +223,126 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
+library_app = _app(
+    help="Import an Enamine SD file and prepare fragments for docking.",
+    cls=_GroupRequiringVerb,
+)
+app.add_typer(library_app, name="library")
+
+
+@library_app.command("import")
+def library_import(
+    input_: list[str] = typer.Option(
+        None, "--input", "-i", help="Input SD/CSV/SMI file (repeatable)."
+    ),
+    name: str = typer.Option(None, "--name", help="Library name within the workdir."),
+    format_: str = typer.Option(
+        None,
+        "--format",
+        click_type=click.Choice(["auto", "sdf", "sdf-gz", "smiles-csv", "smi"]),
+        help="Input format; 'auto' sniffs the extension then the content.",
+    ),
+    smiles_column: str = typer.Option(
+        None, "--smiles-column", help="CSV column holding SMILES."
+    ),
+    id_column: str = typer.Option(
+        None, "--id-column", help="CSV column holding the catalogue id."
+    ),
+    id_property: str = typer.Option(
+        None, "--id-property", help="SDF property holding the catalogue id."
+    ),
+    max_records: int = typer.Option(
+        None, "--max-records", help="Read at most N records; 0 = all."
+    ),
+    sample: int = typer.Option(
+        None, "--sample", help="Randomly keep N after filtering; 0 = all."
+    ),
+    rule_of_three: bool = typer.Option(
+        None, "--rule-of-three/--no-rule-of-three", help="Apply Rule-of-Three limits."
+    ),
+    desalt: bool = typer.Option(
+        None, "--desalt/--no-desalt", help="Strip salts and keep the largest fragment."
+    ),
+    neutralize: bool = typer.Option(
+        None, "--neutralize/--no-neutralize", help="Neutralize formal charges."
+    ),
+    remove_stereo: bool = typer.Option(
+        None, "--remove-stereo/--no-remove-stereo", help="Discard stereochemistry."
+    ),
+    dedupe_by: str = typer.Option(
+        None,
+        "--dedupe-by",
+        click_type=click.Choice(["inchikey", "inchikey-skeleton", "smiles", "none"]),
+        help="Duplicate detection key.",
+    ),
+    mw_min: float = typer.Option(None, "--mw-min", help="Minimum molecular weight."),
+    mw_max: float = typer.Option(None, "--mw-max", help="Maximum molecular weight."),
+    logp_max: float = typer.Option(None, "--logp-max", help="Maximum cLogP."),
+    hbd_max: int = typer.Option(None, "--hbd-max", help="Maximum H-bond donors."),
+    hba_max: int = typer.Option(None, "--hba-max", help="Maximum H-bond acceptors."),
+    rotb_max: int = typer.Option(None, "--rotb-max", help="Maximum rotatable bonds."),
+    tpsa_max: float = typer.Option(None, "--tpsa-max", help="Maximum TPSA."),
+    heavy_atoms_min: int = typer.Option(
+        None, "--heavy-atoms-min", help="Minimum heavy atoms."
+    ),
+    heavy_atoms_max: int = typer.Option(
+        None, "--heavy-atoms-max", help="Maximum heavy atoms."
+    ),
+    max_abs_charge: int = typer.Option(
+        None, "--max-abs-charge", help="Maximum |formal charge| after neutralization."
+    ),
+    pains: bool = typer.Option(
+        None, "--pains/--no-pains", help="Reject PAINS substructure matches."
+    ),
+    keep_rejects: bool = typer.Option(
+        None, "--keep-rejects/--no-keep-rejects", help="Write rejects.csv."
+    ),
+) -> None:
+    """Standardize, filter and dedupe an input library into a SMILES manifest."""
+    from spolia.cli.library_cmd import import_body
+
+    run_command(
+        click.get_current_context(),
+        "library import",
+        import_body,
+        flag_map={
+            "input_": "library_import.input",
+            "name": "library_import.name",
+            "format_": "library_import.format",
+            "smiles_column": "library_import.smiles_column",
+            "id_column": "library_import.id_column",
+            "id_property": "library_import.id_property",
+            "max_records": "library_import.max_records",
+            "sample": "library_import.sample",
+            "rule_of_three": "library_import.rule_of_three",
+            "desalt": "library_import.desalt",
+            "neutralize": "library_import.neutralize",
+            "remove_stereo": "library_import.remove_stereo",
+            "dedupe_by": "library_import.dedupe_by",
+            "mw_min": "library_import.mw_min",
+            "mw_max": "library_import.mw_max",
+            "logp_max": "library_import.logp_max",
+            "hbd_max": "library_import.hbd_max",
+            "hba_max": "library_import.hba_max",
+            "rotb_max": "library_import.rotb_max",
+            "tpsa_max": "library_import.tpsa_max",
+            "heavy_atoms_min": "library_import.heavy_atoms_min",
+            "heavy_atoms_max": "library_import.heavy_atoms_max",
+            "max_abs_charge": "library_import.max_abs_charge",
+            "pains": "library_import.pains",
+            "keep_rejects": "library_import.keep_rejects",
+        },
+    )
+
+
+@library_app.command("ls")
+def library_ls() -> None:
+    """List libraries imported into this workdir."""
+    from spolia.cli.library_cmd import ls_body
+
+    run_command(click.get_current_context(), "library ls", ls_body)
+
+
 def build_cli() -> click.Command:
     """Build the Click tree and inject universal options everywhere.
 

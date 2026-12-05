@@ -1,0 +1,7 @@
+# Five fragment-like molecules spanning the interesting code paths.
+# Not Enamine data: hand-written so the repo ships no licensed library.
+c1ccc2[nH]ccc2c1 FRAG-001
+Cc1ccc(N)cc1.Cl FRAG-002
+C[NH2+]Cc1ccccc1 FRAG-003
+CCCCCCCCCCCCCCCCCC(=O)O FRAG-004
+this_is_not_a_smiles FRAG-005

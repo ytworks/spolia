@@ -77,6 +77,12 @@ def read_lock(wd: Workdir) -> dict[str, Any]:
 
 
 def _library_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
+    """Readiness of ``library import``, including staleness.
+
+    ``stale`` means the artifacts exist but the key recomputed from the current
+    inputs and parameters differs -- and the agent is told *which* parameters
+    changed, so it can decide whether re-running is worth it.
+    """
     name = cfg.library_import.name
     meta_path = wd.library_meta(name)
     st = StageStatus(name="library-import")
@@ -90,10 +96,19 @@ def _library_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
         return st
     st.key = meta.get("key")
     st.state = StageState.READY
-    st.detail = {
-        "library": name,
-        "counts": meta.get("counts", {}),
+    st.detail = {"library": name, "counts": meta.get("counts", {})}
+
+    stored = meta.get("params") or {}
+    current = {
+        k: getattr(cfg.library_import, k)
+        for k in stored
+        if hasattr(cfg.library_import, k)
     }
+    changed = sorted(k for k, v in current.items() if stored.get(k) != v)
+    if changed:
+        st.state = StageState.STALE
+        st.reason = "params_changed"
+        st.changed_params = changed
     return st
 
 

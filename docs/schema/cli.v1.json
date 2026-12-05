@@ -862,6 +862,677 @@
       "summary": "Check the environment: vina, chemistry deps, cores, disk, SQLite WAL."
     },
     {
+      "command": "spolia library import",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "inchikey",
+            "inchikey-skeleton",
+            "smiles",
+            "none"
+          ],
+          "help": "Duplicate detection key.",
+          "name": "--dedupe-by",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Strip salts and keep the largest fragment.",
+          "name": "--desalt",
+          "negation": [
+            "--no-desalt"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "auto",
+            "sdf",
+            "sdf-gz",
+            "smiles-csv",
+            "smi"
+          ],
+          "help": "Input format; 'auto' sniffs the extension then the content.",
+          "name": "--format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum H-bond acceptors.",
+          "name": "--hba-max",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum H-bond donors.",
+          "name": "--hbd-max",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum heavy atoms.",
+          "name": "--heavy-atoms-max",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Minimum heavy atoms.",
+          "name": "--heavy-atoms-min",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "CSV column holding the catalogue id.",
+          "name": "--id-column",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "SDF property holding the catalogue id.",
+          "name": "--id-property",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-i"
+          ],
+          "default": null,
+          "help": "Input SD/CSV/SMI file (repeatable).",
+          "name": "--input",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Write rejects.csv.",
+          "name": "--keep-rejects",
+          "negation": [
+            "--no-keep-rejects"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum cLogP.",
+          "name": "--logp-max",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum |formal charge| after neutralization.",
+          "name": "--max-abs-charge",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Read at most N records; 0 = all.",
+          "name": "--max-records",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum molecular weight.",
+          "name": "--mw-max",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Minimum molecular weight.",
+          "name": "--mw-min",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Library name within the workdir.",
+          "name": "--name",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Neutralize formal charges.",
+          "name": "--neutralize",
+          "negation": [
+            "--no-neutralize"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Reject PAINS substructure matches.",
+          "name": "--pains",
+          "negation": [
+            "--no-pains"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Discard stereochemistry.",
+          "name": "--remove-stereo",
+          "negation": [
+            "--no-remove-stereo"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum rotatable bonds.",
+          "name": "--rotb-max",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Apply Rule-of-Three limits.",
+          "name": "--rule-of-three",
+          "negation": [
+            "--no-rule-of-three"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Randomly keep N after filtering; 0 = all.",
+          "name": "--sample",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "CSV column holding SMILES.",
+          "name": "--smiles-column",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum TPSA.",
+          "name": "--tpsa-max",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "library",
+        "import"
+      ],
+      "provides": [
+        "library_imported"
+      ],
+      "requires": [],
+      "stage": "library-import",
+      "summary": "Standardize, filter and dedupe an input library into a SMILES manifest."
+    },
+    {
+      "command": "spolia library ls",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "library",
+        "ls"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "List libraries imported into this workdir."
+    },
+    {
       "command": "spolia schema",
       "idempotent": true,
       "long_running": false,

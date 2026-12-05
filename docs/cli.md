@@ -171,6 +171,77 @@ Check the environment: vina, chemistry deps, cores, disk, SQLite WAL.
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
+### `spolia library import`
+
+Standardize, filter and dedupe an input library into a SMILES manifest.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dedupe-by` | string (inchikey/inchikey-skeleton/smiles/none) |  | yes | Duplicate detection key. |
+| `--desalt` | boolean |  | yes | Strip salts and keep the largest fragment. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--format` | string (auto/sdf/sdf-gz/smiles-csv/smi) |  |  | Input format; 'auto' sniffs the extension then the content. |
+| `--hba-max` | integer |  | yes | Maximum H-bond acceptors. |
+| `--hbd-max` | integer |  | yes | Maximum H-bond donors. |
+| `--heavy-atoms-max` | integer |  | yes | Maximum heavy atoms. |
+| `--heavy-atoms-min` | integer |  | yes | Minimum heavy atoms. |
+| `--id-column` | string |  |  | CSV column holding the catalogue id. |
+| `--id-property` | string |  |  | SDF property holding the catalogue id. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--input` | string |  |  | Input SD/CSV/SMI file (repeatable). |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--keep-rejects` | boolean |  |  | Write rejects.csv. |
+| `--logp-max` | number |  | yes | Maximum cLogP. |
+| `--max-abs-charge` | integer |  | yes | Maximum \|formal charge\| after neutralization. |
+| `--max-records` | integer |  |  | Read at most N records; 0 = all. |
+| `--mw-max` | number |  | yes | Maximum molecular weight. |
+| `--mw-min` | number |  | yes | Minimum molecular weight. |
+| `--name` | string |  |  | Library name within the workdir. |
+| `--neutralize` | boolean |  | yes | Neutralize formal charges. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pains` | boolean |  | yes | Reject PAINS substructure matches. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--remove-stereo` | boolean |  | yes | Discard stereochemistry. |
+| `--rotb-max` | integer |  | yes | Maximum rotatable bonds. |
+| `--rule-of-three` | boolean |  | yes | Apply Rule-of-Three limits. |
+| `--sample` | integer |  |  | Randomly keep N after filtering; 0 = all. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--smiles-column` | string |  |  | CSV column holding SMILES. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--tpsa-max` | number |  | yes | Maximum TPSA. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia library ls`
+
+List libraries imported into this workdir.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
 ### `spolia schema`
 
 Dump the machine-readable capability description of this CLI.
