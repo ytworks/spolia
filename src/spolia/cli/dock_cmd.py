@@ -53,15 +53,40 @@ def _resolve_receptor(ctx: Ctx) -> dict[str, Any]:
             )
         found = matches
 
-    # If the config names a complete box, prefer the receptor prepared with it.
+    # An explicitly configured box is a requirement, not a preference. Falling
+    # back to a receptor prepared with a different box answered a question
+    # about box A while the caller asked about box B, and looked successful.
     box = ctx.config.receptor.box
     if box.is_complete:
+        from spolia.core.errors import ReceptorNotPrepared as _NotPrepared
         from spolia.core.hashing import box_key as make_box_key
 
         want_box = make_box_key(center=box.center, size=box.size)
         boxed = [m for m in found if m.get("box_key") == want_box]
-        if boxed:
-            found = boxed
+        if not boxed:
+            raise _NotPrepared(
+                "No receptor has been prepared for the configured box.",
+                details={
+                    "wanted_box": {"center": list(box.center), "size": list(box.size)},
+                    "wanted_box_key": want_box,
+                    "available": [
+                        {
+                            "receptor_key": m.get("receptor_key"),
+                            "box_key": m.get("box_key"),
+                            "box": m.get("box"),
+                        }
+                        for m in found
+                    ],
+                },
+                hint=(
+                    "Prepare the receptor for this box first: spolia receptor "
+                    "prepare --pdb <file.pdb> "
+                    f"--center-x {box.center[0]} --center-y {box.center[1]} "
+                    f"--center-z {box.center[2]} --size-x {box.size[0]} "
+                    f"--size-y {box.size[1]} --size-z {box.size[2]} --json"
+                ),
+            )
+        found = boxed
 
     if len(found) > 1:
         raise ReceptorAmbiguous(
@@ -143,14 +168,33 @@ def run_body(ctx: Ctx) -> Envelope:
 
     db_path = ctx.workdir.db
     with db.writer(db_path) as con:
-        have = db.existing_dock_keys(con, receptor_key=rk, box_key=bk)
-    cached = [
-        p for p in planned if have.get(p[2]) == "ok" and cfg.resume and not ctx.force
-    ]
+        have = db.dock_pose_counts(con, receptor_key=rk, box_key=bk)
+
+    def _satisfied(dock_key: str) -> bool:
+        """Whether a stored dock already answers what is being asked for.
+
+        ``status='ok'`` alone is not enough: a dock stored under
+        ``--store-poses none`` has no poses and one stored under ``best`` has
+        one, so switching to ``all`` would otherwise report a cache hit and
+        leave the extra modes missing for good.
+        """
+        state = have.get(dock_key)
+        if state is None or state[0] != "ok":
+            return False
+        stored = state[1]
+        if cfg.store_poses == "none":
+            return True
+        return stored >= 1 if cfg.store_poses == "best" else stored > 1
+
+    cached = [p for p in planned if cfg.resume and not ctx.force and _satisfied(p[2])]
     todo = [p for p in planned if p not in cached]
 
     jobs = resolve_jobs(ctx.config.project.jobs)
-    maps_prefix = ctx.workdir.maps_prefix(rk, bk)
+    # The grids belong to the function that actually docks: 'consensus' docks
+    # with Vina and rescores the best pose with Vinardo in process, so it
+    # shares Vina's grids rather than needing a third set.
+    effective_score_fn = "vina" if cfg.score_fn == "consensus" else cfg.score_fn
+    maps_prefix = ctx.workdir.maps_prefix(rk, bk, effective_score_fn)
     env.cache = CacheInfo(
         stage="dock",
         key=make_dock_key(
@@ -219,7 +263,7 @@ def run_body(ctx: Ctx) -> Envelope:
         center=center,  # type: ignore[arg-type]
         size=size,  # type: ignore[arg-type]
         prefix=maps_prefix,
-        scoring="vina" if cfg.score_fn == "consensus" else cfg.score_fn,
+        scoring=effective_score_fn,
         force=ctx.force,
     )
     workers = max(1, min(jobs, len(todo)))
@@ -232,7 +276,7 @@ def run_body(ctx: Ctx) -> Envelope:
 
     wcfg = WorkerConfig(
         maps_prefix=str(maps_prefix),
-        scoring="vina" if cfg.score_fn == "consensus" else cfg.score_fn,
+        scoring=effective_score_fn,
         exhaustiveness=cfg.exhaustiveness,
         num_modes=cfg.num_modes,
         energy_range=cfg.energy_range,
@@ -278,37 +322,40 @@ def run_body(ctx: Ctx) -> Envelope:
                 timeout_per_dock=cfg.timeout_per_dock,
             ):
                 fid, lk = by_key.get(result.dock_key, (result.fragment_id, ""))
-                db.upsert_dock(
-                    con,
-                    db.DockRow(
-                        dock_key=result.dock_key,
-                        fragment_id=fid,
-                        ligand_key=lk,
-                        receptor_key=rk,
-                        box_key=bk,
-                        status=result.status,
-                        best_inter=result.best_inter,
-                        best_total=result.best_total,
-                        best_vinardo=result.best_vinardo,
-                        n_modes=result.n_modes,
-                        heavy_atoms=result.heavy_atoms,
-                        torsdof=result.torsdof,
-                        seed=result.seed,
-                        wall_s=result.wall_s,
-                        vina_version=vina_version,
-                        error=result.error,
-                        run_id=ctx.run_id,
-                    ),
+                row = db.DockRow(
+                    dock_key=result.dock_key,
+                    fragment_id=fid,
+                    ligand_key=lk,
+                    receptor_key=rk,
+                    box_key=bk,
+                    status=result.status,
+                    best_inter=result.best_inter,
+                    best_total=result.best_total,
+                    best_vinardo=result.best_vinardo,
+                    n_modes=result.n_modes,
+                    heavy_atoms=result.heavy_atoms,
+                    torsdof=result.torsdof,
+                    seed=result.seed,
+                    wall_s=result.wall_s,
+                    vina_version=vina_version,
+                    error=result.error,
+                    run_id=ctx.run_id,
                 )
+                # One ligand, one transaction: a dock row that says "ok" must
+                # never be visible, or survive an interrupt, without the poses
+                # it claims to have.
+                with db.ligand_commit(con):
+                    db.upsert_dock(con, row)
+                    if result.status == "ok":
+                        db.delete_poses(con, result.dock_key)
+                        if cfg.store_poses != "none":
+                            poses = (
+                                result.poses[:1]
+                                if cfg.store_poses == "best"
+                                else result.poses
+                            )
+                            db.insert_poses(con, result.dock_key, poses)
                 if result.status == "ok":
-                    db.delete_poses(con, result.dock_key)
-                    if cfg.store_poses != "none":
-                        poses = (
-                            result.poses[:1]
-                            if cfg.store_poses == "best"
-                            else result.poses
-                        )
-                        db.insert_poses(con, result.dock_key, poses)
                     ok += 1
                 else:
                     fail += 1

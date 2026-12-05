@@ -323,6 +323,48 @@ def delete_poses(con: sqlite3.Connection, dock_key: str) -> None:
     con.execute("DELETE FROM poses WHERE dock_key=?", (dock_key,))
 
 
+@contextmanager
+def ligand_commit(con: sqlite3.Connection) -> Iterator[None]:
+    """One ligand's rows, committed together or not at all.
+
+    The connection is in autocommit mode, so writing the dock row and then its
+    poses left a window in which the dock read as ``status='ok'`` with no
+    poses. An interrupt inside that window is permanent damage: ``--resume``
+    skips the key as finished and the poses stay missing.
+    """
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
+
+
+def dock_pose_counts(
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    dock_keys: Collection[str] | None = None,
+) -> dict[str, tuple[str, int]]:
+    """``dock_key`` -> (status, stored pose count).
+
+    The count is what makes a cache decision honest: a row stored under
+    ``--store-poses none`` or ``best`` satisfies fewer requests than one
+    stored under ``all``, and status alone cannot tell them apart.
+    """
+    args: list[Any] = [receptor_key, box_key]
+    sql = (
+        "SELECT d.dock_key, d.status, COUNT(p.mode_index) AS n_poses"
+        " FROM docks d LEFT JOIN poses p USING(dock_key)"
+        " WHERE d.receptor_key=? AND d.box_key=?"
+    )
+    sql += _scope(dock_keys, args, "d.dock_key")
+    rows = con.execute(sql + " GROUP BY d.dock_key, d.status", args)
+    return {r["dock_key"]: (r["status"], int(r["n_poses"])) for r in rows}
+
+
 def _scope(
     dock_keys: Collection[str] | None, args: list[Any], column: str = "dock_key"
 ) -> str:

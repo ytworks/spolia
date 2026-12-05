@@ -240,3 +240,140 @@ def test_dock_without_a_receptor_is_a_precondition_error(
     res = run("dock", "run", "--json")
     assert res.json["error"]["code"] == "RECEPTOR_NOT_PREPARED"
     assert "spolia receptor prepare" in res.json["error"]["hint"]
+
+
+def test_vinardo_scores_the_pose_vina_found_not_the_input_conformer() -> None:
+    """The input PDBQT holds the start conformer, which the search has left.
+
+    Rescoring that instead of the best pose reported a score for a position
+    nothing was ever docked at -- and returned nothing when the start position
+    happened to lie outside the box."""
+    import numpy as np
+
+    from spolia.docking.worker import Docker, WorkerConfig
+
+    text = (
+        "REMARK  SMILES CCO\n"
+        "ROOT\n"
+        "ATOM      1  C   LIG A   1       0.000   0.000   0.000  0.00  0.00"
+        "    +0.000 C \n"
+        "ATOM      2  O   LIG A   1       1.500   0.000   0.000  0.00  0.00"
+        "    -0.400 OA\n"
+        "ENDROOT\n"
+        "TORSDOF 0\n"
+    )
+    pose = np.array([[10.0, 11.0, 12.0], [13.0, 14.0, 15.0]], dtype=np.float32)
+
+    seen: list[str] = []
+
+    class StubVinardo:
+        def set_ligand_from_string(self, pdbqt: str) -> None:
+            seen.append(pdbqt)
+
+        def score(self) -> list[float]:
+            return [-7.0, -6.25]
+
+    docker = object.__new__(Docker)
+    docker.cfg = WorkerConfig(maps_prefix="unused")
+    docker._vinardo = StubVinardo()
+
+    poses = [{"coords": pose.tobytes(), "n_atoms": 2}]
+    docker._rescore_vinardo(poses, text)
+
+    assert poses[0]["vinardo"] == pytest.approx(-6.25)
+    assert len(seen) == 1
+    scored = [
+        (float(line[30:38]), float(line[38:46]), float(line[46:54]))
+        for line in seen[0].splitlines()
+        if line.startswith("ATOM")
+    ]
+    assert scored == [(10.0, 11.0, 12.0), (13.0, 14.0, 15.0)], (
+        "the scored coordinates must be the pose's, not the input conformer's"
+    )
+
+
+def test_a_partial_map_set_is_not_reused(tmp_path: Path) -> None:
+    """A process killed mid-write, or a second shard generating into the same
+    directory, leaves ``.map`` files behind. Treating any one of them as a
+    finished grid docks everything afterwards against a grid with holes."""
+    from spolia.docking import maps
+
+    prefix = tmp_path / "maps" / "receptor"
+    prefix.parent.mkdir(parents=True)
+    for name in ("C", "OA", "N"):
+        (prefix.parent / f"receptor.{name}.map").write_text("partial\n")
+
+    assert maps.existing(prefix) is None, "no completion marker: not reusable"
+
+    published = maps._publish(prefix)
+    assert published is not None
+    assert published.files == 3
+    assert maps.existing(prefix) is not None
+
+    # A file going missing after publication invalidates the set again.
+    (prefix.parent / "receptor.N.map").unlink()
+    assert maps.existing(prefix) is None
+
+
+def test_a_different_box_is_not_served_by_the_receptor_prepared_for_another(
+    workdir: Path, fixtures: Path
+) -> None:
+    """An explicitly configured box is a requirement, not a preference.
+
+    Falling back to whatever receptor exists answered a question about box A
+    while the caller asked about box B, and reported success."""
+    import json as js
+
+    from tests.cli_harness import run
+
+    from spolia.core.exitcodes import Exit
+
+    box = js.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    assert (
+        run(
+            "receptor",
+            "prepare",
+            "--pdb",
+            str(fixtures / "receptor" / "pocket.pdb"),
+            "--center-x",
+            str(box["center"]["x"]),
+            "--center-y",
+            str(box["center"]["y"]),
+            "--center-z",
+            str(box["center"]["z"]),
+            "--size-x",
+            str(box["size"]["x"]),
+            "--size-y",
+            str(box["size"]["y"]),
+            "--size-z",
+            str(box["size"]["z"]),
+            "--json",
+        ).exit_code
+        == 0
+    )
+
+    # A different box, nothing prepared for it.
+    config = workdir / "otherbox.json"
+    config.write_text(
+        js.dumps(
+            {
+                "schema_version": "1",
+                "receptor": {
+                    "box": {
+                        "center_x": box["center"]["x"] + 8.0,
+                        "center_y": box["center"]["y"],
+                        "center_z": box["center"]["z"],
+                        "size_x": box["size"]["x"],
+                        "size_y": box["size"]["y"],
+                        "size_z": box["size"]["z"],
+                    }
+                },
+            }
+        )
+    )
+    res = run("dock", "run", "--config", str(config), "--json")
+    assert res.exit_code == int(Exit.PRECONDITION), res.stdout
+    err = res.json["error"]
+    assert err["code"] == "RECEPTOR_NOT_PREPARED"
+    assert "receptor prepare" in err["hint"]
+    assert err["details"]["wanted_box"]["center"][0] == box["center"]["x"] + 8.0

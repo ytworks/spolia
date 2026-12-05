@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from spolia.core.errors import DependencyMissing
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,3 +90,23 @@ def heavy_atom_count(pdbqt_text: str) -> int:
             if atom_type not in {"H", "HD", "HS"}:
                 count += 1
     return count
+
+
+def substitute_coordinates(ligand_pdbqt: str, coords: np.ndarray) -> str:
+    """Write ``coords`` into a PDBQT's ATOM records, in order.
+
+    Raises if the counts disagree, rather than writing a molecule whose atoms
+    sit in the wrong places -- a silently scrambled structure is worse than no
+    structure.
+    """
+    lines = ligand_pdbqt.splitlines()
+    atom_rows = [i for i, line in enumerate(lines) if line.startswith(("ATOM", "HETATM"))]
+    if len(atom_rows) != coords.shape[0]:
+        raise ValueError(
+            f"the cached ligand has {len(atom_rows)} atoms but the pose has "
+            f"{coords.shape[0]}; refusing to write a scrambled structure"
+        )
+    for row, (x, y, z) in zip(atom_rows, coords, strict=True):
+        line = lines[row]
+        lines[row] = f"{line[:30]}{x:8.3f}{y:8.3f}{z:8.3f}{line[54:]}"
+    return "\n".join(lines) + "\n"

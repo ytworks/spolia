@@ -10,6 +10,7 @@ scored against byte-identical maps, which is a reproducibility property.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,18 +44,51 @@ def require_vina() -> type:
     return Vina
 
 
+def _marker(prefix: Path) -> Path:
+    return prefix.parent / f"{prefix.name}.complete.json"
+
+
 def existing(prefix: Path) -> MapSet | None:
+    """A reusable map set, or None.
+
+    A set counts as reusable only once a completion marker names every file
+    that belongs to it. One ``.map`` file on disk is not evidence of a usable
+    grid: a process killed mid-write, or a second shard generating into the
+    same directory, leaves a partial set behind, and Vina will happily load it
+    and dock against a grid with holes in it.
+    """
     parent = prefix.parent
     if not parent.is_dir():
         return None
-    files = sorted(parent.glob(f"{prefix.name}.*.map"))
-    if not files:
+    marker = _marker(prefix)
+    if not marker.is_file():
+        return None
+    try:
+        recorded = json.loads(marker.read_text())
+        names = [str(n) for n in recorded["files"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    files = [parent / name for name in names]
+    if not files or not all(f.is_file() for f in files):
         return None
     return MapSet(
         prefix=str(prefix),
         files=len(files),
         bytes=sum(f.stat().st_size for f in files),
     )
+
+
+def _publish(prefix: Path) -> MapSet | None:
+    """Record which files make up a finished set, then return it."""
+    parent = prefix.parent
+    files = sorted(f.name for f in parent.glob(f"{prefix.name}.*.map"))
+    if not files:
+        return None
+    marker = _marker(prefix)
+    tmp = marker.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"files": files}, separators=(",", ":")))
+    tmp.replace(marker)
+    return existing(prefix)
 
 
 def build(
@@ -97,7 +131,7 @@ def build(
             ),
         ) from exc
 
-    found = existing(prefix)
+    found = _publish(prefix)
     if found is None:
         raise ExternalToolFailed(
             f"Vina reported success but wrote no maps to {prefix}.",

@@ -146,3 +146,54 @@ def test_a_newer_schema_is_refused_rather_than_corrupted(tmp_path: Path) -> None
         )
     with pytest.raises(WorkdirVersionMismatch):
         db.connect(path)
+
+
+def test_pose_counts_distinguish_what_a_cached_dock_can_answer(tmp_path: Path) -> None:
+    """``status='ok'`` does not say how much was stored.
+
+    A dock stored under ``--store-poses none`` has no poses and one stored
+    under ``best`` has one, so a later run asking for ``all`` must be able to
+    tell that the cached row does not answer its question."""
+    from spolia.core import db
+
+    path = tmp_path / "spolia.sqlite"
+    with db.writer(path) as con:
+        # connect() creates the schema.
+        for key, n_poses in (("none", 0), ("best", 1), ("all", 4)):
+            with db.ligand_commit(con):
+                db.upsert_dock(
+                    con,
+                    db.DockRow(
+                        dock_key=f"k-{key}",
+                        fragment_id=f"F{key}",
+                        ligand_key=f"l-{key}",
+                        receptor_key="r",
+                        box_key="b",
+                        status="ok",
+                        n_modes=n_poses,
+                    ),
+                )
+                db.insert_poses(
+                    con,
+                    f"k-{key}",
+                    [
+                        {
+                            "mode_index": i,
+                            "inter": -5.0,
+                            "total": -5.0,
+                            "n_atoms": 1,
+                            "heavy_atoms": 1,
+                            "centroid": (0.0, 0.0, 0.0),
+                            "radius_max": 0.0,
+                            "in_pocket": 1.0,
+                            "coords": b"\x00" * 12,
+                            "atom_types": "C",
+                        }
+                        for i in range(n_poses)
+                    ],
+                )
+        counts = db.dock_pose_counts(con, receptor_key="r", box_key="b")
+
+    assert counts["k-none"] == ("ok", 0)
+    assert counts["k-best"] == ("ok", 1)
+    assert counts["k-all"] == ("ok", 4)

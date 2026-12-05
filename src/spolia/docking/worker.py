@@ -254,13 +254,30 @@ class Docker:
 
     def _rescore_vinardo(self, poses: list[dict[str, Any]], pdbqt_text: str) -> None:
         """Vinardo score for the best pose: milliseconds, and the cheapest
-        available hedge against Vina's weakness below MW 300."""
+        available hedge against Vina's weakness below MW 300.
+
+        The score must be taken at the pose Vina found, not at the input
+        conformer the ligand file holds: scoring the input measured a position
+        the search had already left, and returned nothing at all when that
+        start position lay outside the box.
+        """
+        from spolia.chem.pdbqt import substitute_coordinates
+
+        best = poses[0]
         try:
-            self._vinardo.set_ligand_from_string(pdbqt_text)
-            scores = self._vinardo.score()
-            poses[0]["vinardo"] = float(scores[1]) if len(scores) > 1 else None
+            coords = np.frombuffer(best["coords"], dtype=np.float32).reshape(
+                int(best["n_atoms"]), 3
+            )
+            posed = substitute_coordinates(pdbqt_text, coords)
         except Exception:
-            poses[0]["vinardo"] = None
+            best["vinardo"] = None
+            return
+        try:
+            self._vinardo.set_ligand_from_string(posed)
+            scores = self._vinardo.score()
+            best["vinardo"] = float(scores[1]) if len(scores) > 1 else None
+        except Exception:
+            best["vinardo"] = None
 
 
 def worker_main(cfg_dict: dict[str, Any], task_q: Any, result_q: Any) -> None:

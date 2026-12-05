@@ -127,11 +127,19 @@ class Workdir:
     def receptor_meta(self, receptor_key: str, box_key: str) -> Path:
         return self.receptor_dir(receptor_key, box_key) / "meta.json"
 
-    def maps_dir(self, receptor_key: str, box_key: str) -> Path:
-        return self.receptor_dir(receptor_key, box_key) / "maps"
+    def maps_dir(self, receptor_key: str, box_key: str, score_fn: str = "vina") -> Path:
+        """Grids are per scoring function.
 
-    def maps_prefix(self, receptor_key: str, box_key: str) -> Path:
-        return self.maps_dir(receptor_key, box_key) / "receptor"
+        Vina and Vinardo grids are different numbers in identically named
+        files. Sharing one directory meant a Vinardo run found the Vina grids
+        already present, skipped generation, and scored with the wrong ones.
+        """
+        return self.receptor_dir(receptor_key, box_key) / "maps" / score_fn
+
+    def maps_prefix(
+        self, receptor_key: str, box_key: str, score_fn: str = "vina"
+    ) -> Path:
+        return self.maps_dir(receptor_key, box_key, score_fn) / "receptor"
 
     def iter_prepared_receptors(self) -> list[Path]:
         """Every prepared (receptor, box) directory holding a PDBQT."""
