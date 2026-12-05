@@ -341,44 +341,96 @@ def ligand_commit(con: sqlite3.Connection) -> Iterator[None]:
     con.execute("COMMIT")
 
 
+@dataclass(frozen=True, slots=True)
+class DockState:
+    """What a stored dock can answer, as opposed to merely that it exists."""
+
+    status: str
+    #: Poses actually stored.
+    poses: int
+    #: Poses the docking produced, whatever was stored of them.
+    n_modes: int
+
+    def satisfies(self, store_poses: str) -> bool:
+        """Whether this row already answers a request for ``store_poses``.
+
+        ``status='ok'`` is not enough, and neither is "more than one pose":
+        a dock that genuinely produced a single mode satisfies ``all``, while
+        one that produced three and stored two does not. The comparison has
+        to be against the dock's own mode count.
+        """
+        if self.status != "ok":
+            return False
+        if store_poses == "none":
+            return True
+        if store_poses == "best":
+            return self.poses >= 1
+        return self.poses >= max(1, self.n_modes)
+
+
 def dock_pose_counts(
     con: sqlite3.Connection,
     *,
     receptor_key: str,
     box_key: str,
     dock_keys: Collection[str] | None = None,
-) -> dict[str, tuple[str, int]]:
-    """``dock_key`` -> (status, stored pose count).
-
-    The count is what makes a cache decision honest: a row stored under
-    ``--store-poses none`` or ``best`` satisfies fewer requests than one
-    stored under ``all``, and status alone cannot tell them apart.
-    """
+) -> dict[str, DockState]:
+    """``dock_key`` -> what that stored dock can answer."""
     args: list[Any] = [receptor_key, box_key]
     sql = (
-        "SELECT d.dock_key, d.status, COUNT(p.mode_index) AS n_poses"
+        "SELECT d.dock_key, d.status, d.n_modes, COUNT(p.mode_index) AS n_poses"
         " FROM docks d LEFT JOIN poses p USING(dock_key)"
         " WHERE d.receptor_key=? AND d.box_key=?"
     )
-    sql += _scope(dock_keys, args, "d.dock_key")
-    rows = con.execute(sql + " GROUP BY d.dock_key, d.status", args)
-    return {r["dock_key"]: (r["status"], int(r["n_poses"])) for r in rows}
+    sql += _scope(dock_keys, args, "d.dock_key", con=con)
+    rows = con.execute(sql + " GROUP BY d.dock_key, d.status, d.n_modes", args)
+    return {
+        r["dock_key"]: DockState(
+            status=r["status"],
+            poses=int(r["n_poses"]),
+            n_modes=int(r["n_modes"] or 0),
+        )
+        for r in rows
+    }
+
+
+#: Above this many keys, bind them through a temp table instead of one SQL
+#: variable each. SQLite's variable limit is commonly 999 and at best 32766,
+#: so a restriction whose variable count grows with the library size fails on
+#: a large one -- 32,766 fragments raised "too many SQL variables".
+_INLINE_SCOPE_MAX = 500
+
+_SCOPE_TABLE = "spolia_scope_keys"
 
 
 def _scope(
-    dock_keys: Collection[str] | None, args: list[Any], column: str = "dock_key"
+    dock_keys: Collection[str] | None,
+    args: list[Any],
+    column: str = "dock_key",
+    *,
+    con: sqlite3.Connection | None = None,
 ) -> str:
     """An optional ``dock_key`` restriction, as SQL plus bound arguments.
 
     Every read that feeds selection or status must be able to say *which*
     docks it means: "all poses for this receptor and box" silently mixes in
     other libraries and other dock parameters.
+
+    Large key sets go through a temp table, which works on a read-only
+    connection because TEMP lives in its own database.
     """
     if dock_keys is None:
         return ""
     keys = sorted(dock_keys)
     if not keys:
         return " AND 0"
+    if con is not None and len(keys) > _INLINE_SCOPE_MAX:
+        con.execute(f"DROP TABLE IF EXISTS temp.{_SCOPE_TABLE}")
+        con.execute(f"CREATE TEMP TABLE {_SCOPE_TABLE}(key TEXT PRIMARY KEY)")
+        con.executemany(
+            f"INSERT OR IGNORE INTO {_SCOPE_TABLE} VALUES(?)", [(k,) for k in keys]
+        )
+        return f" AND {column} IN (SELECT key FROM temp.{_SCOPE_TABLE})"
     args.extend(keys)
     return f" AND {column} IN ({','.join('?' * len(keys))})"
 
@@ -396,7 +448,7 @@ def count_docks(
     if status:
         sql += " AND status=?"
         args.append(status)
-    sql += _scope(dock_keys, args)
+    sql += _scope(dock_keys, args, con=con)
     return int(con.execute(sql, args).fetchone()["n"])
 
 
@@ -412,7 +464,7 @@ def count_poses(
         "SELECT COUNT(*) AS n FROM poses p JOIN docks d USING(dock_key)"
         " WHERE d.receptor_key=? AND d.box_key=?"
     )
-    sql += _scope(dock_keys, args, "d.dock_key")
+    sql += _scope(dock_keys, args, "d.dock_key", con=con)
     return int(con.execute(sql, args).fetchone()["n"])
 
 
@@ -481,5 +533,5 @@ def load_poses(
         "SELECT p.*, d.fragment_id FROM poses p JOIN docks d USING(dock_key)"
         " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
     )
-    sql += _scope(dock_keys, args, "d.dock_key")
+    sql += _scope(dock_keys, args, "d.dock_key", con=con)
     yield from con.execute(sql + " ORDER BY p.inter ASC", args)

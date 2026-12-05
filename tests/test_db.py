@@ -194,6 +194,59 @@ def test_pose_counts_distinguish_what_a_cached_dock_can_answer(tmp_path: Path) -
                 )
         counts = db.dock_pose_counts(con, receptor_key="r", box_key="b")
 
-    assert counts["k-none"] == ("ok", 0)
-    assert counts["k-best"] == ("ok", 1)
-    assert counts["k-all"] == ("ok", 4)
+    assert (counts["k-none"].poses, counts["k-none"].n_modes) == (0, 0)
+    assert (counts["k-best"].poses, counts["k-best"].n_modes) == (1, 1)
+    assert (counts["k-all"].poses, counts["k-all"].n_modes) == (4, 4)
+
+    # What each stored row can answer.
+    assert counts["k-none"].satisfies("none")
+    assert not counts["k-none"].satisfies("best")
+    assert counts["k-best"].satisfies("best")
+    assert counts["k-all"].satisfies("all")
+
+    # The comparison is against the dock's own mode count, not a fixed
+    # number: a dock that produced one mode and stored it satisfies "all",
+    # while one that produced three and stored two does not.
+    assert db.DockState(status="ok", poses=1, n_modes=1).satisfies("all")
+    assert not db.DockState(status="ok", poses=2, n_modes=3).satisfies("all")
+    assert not db.DockState(status="fail_dock", poses=0, n_modes=0).satisfies("none")
+
+
+def test_a_large_dock_scope_does_not_bind_one_variable_per_key(tmp_path: Path) -> None:
+    """SQLite's variable limit is commonly 999 and at best 32766, so a
+    restriction whose variable count grows with the library size fails on a
+    large library: 32,766 fragments raised "too many SQL variables"."""
+    import sqlite3
+
+    from spolia.core import db
+
+    path = tmp_path / "spolia.sqlite"
+    with db.writer(path) as con:
+        with db.ligand_commit(con):
+            db.upsert_dock(
+                con,
+                db.DockRow(
+                    dock_key="k-real",
+                    fragment_id="F",
+                    ligand_key="l",
+                    receptor_key="r",
+                    box_key="b",
+                    status="ok",
+                    n_modes=0,
+                ),
+            )
+        # Well past every documented variable limit.
+        scope = {f"k-{i}" for i in range(40_000)} | {"k-real"}
+        con.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+        assert (
+            db.count_docks(
+                con, receptor_key="r", box_key="b", status="ok", dock_keys=scope
+            )
+            == 1
+        )
+        counts = db.dock_pose_counts(con, receptor_key="r", box_key="b", dock_keys=scope)
+        assert set(counts) == {"k-real"}
+        assert (
+            db.count_docks(con, receptor_key="r", box_key="b", dock_keys={"k-absent"})
+            == 0
+        )

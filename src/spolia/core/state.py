@@ -262,14 +262,16 @@ def _dock_status(
         con.close()
 
     expected = len(plan.docks)
-    done = sum(1 for status, _ in counts.values() if status == "ok")
+    # The same predicate dock run uses, so status cannot say "ready" about a
+    # stage that would immediately recompute.
+    done = sum(1 for state in counts.values() if state.satisfies(cfg.dock.store_poses))
     st.detail = {
         "library": plan.library,
         "receptor_key": rk,
         "box_key": bk,
         "expected": expected,
         "docked": done,
-        "poses": sum(n for _, n in counts.values()),
+        "poses": sum(state.poses for state in counts.values()),
     }
     if expected == 0 or done == 0:
         return st
@@ -303,32 +305,113 @@ def _subpockets_status(
     return st
 
 
+def _current_select_key(wd: Workdir, cfg: SpoliaConfig) -> str | None:
+    """The selection key this configuration implies, or None if unknowable."""
+    if not wd.db.is_file():
+        return None
+    meta = _resolved_receptor(wd, cfg)
+    if meta is None:
+        return None
+    from spolia.core import db
+    from spolia.select.keys import select_key_for, shortlist_identity
+
+    try:
+        con = db.connect(wd.db, read_only=True)
+        try:
+            identity = shortlist_identity(
+                cfg,
+                wd,
+                receptor_key=str(meta.get("receptor_key")),
+                box_key=str(meta.get("box_key")),
+                con=con,
+            )
+        finally:
+            con.close()
+    except Exception:
+        return None
+    if identity is None:
+        return None
+    digest_of_file = None
+    if cfg.select.subpockets == "file" and cfg.select.subpockets_file:
+        from pathlib import Path as _Path
+
+        from spolia.core.hashing import file_digest
+
+        path = _Path(cfg.select.subpockets_file)
+        if not path.is_file():
+            return None
+        digest_of_file = file_digest(path)
+    return select_key_for(
+        cfg, shortlist_key=identity[0], subpockets_digest=digest_of_file
+    )
+
+
 def _select_status(wd: Workdir, cfg: SpoliaConfig, dock: StageStatus) -> StageStatus:
-    """Readiness of ``select run``: a results file for the current key."""
+    """Readiness of ``select run`` for the *current* configuration.
+
+    Reporting ready because some selection exists meant a changed set size
+    read as done while the real ``select run`` was a cache miss, and
+    next_commands came back empty with work still to do.
+    """
     st = StageStatus(name="select")
     root = wd.root / "results" / "select"
-    if not root.is_dir():
-        return st
-    found = sorted(root.glob("*/sets.json"))
-    if not found:
-        return st
+    found = sorted(root.glob("*/sets.json")) if root.is_dir() else []
     st.detail = {"selections": len(found)}
-    st.state = StageState.READY
-    if dock.state is StageState.PARTIAL:
-        st.reason = "docking is incomplete, so the shortlist may change"
+    key = _current_select_key(wd, cfg)
+    if key is None:
+        if found:
+            st.state = StageState.STALE
+            st.reason = "the current configuration's selection key is unknown"
+        return st
+    st.key = key
+    wanted = wd.select_dir(key) / "sets.json"
+    if wanted.is_file():
+        st.state = StageState.READY
+        if dock.state is StageState.PARTIAL:
+            st.reason = "docking is incomplete, so the shortlist may change"
+        return st
+    if found:
+        st.state = StageState.STALE
+        st.reason = "params_changed"
+        st.changed_params = ["select"]
     return st
 
 
-def _report_status(wd: Workdir, select: StageStatus) -> StageStatus:
+def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> StageStatus:
+    """Readiness of ``report build`` for the current selection and formats.
+
+    A report is only done if it describes the selection the configuration
+    implies and covers every format asked for: otherwise asking for one more
+    format, or changing the selection, read as ready.
+    """
     st = StageStatus(name="report")
     root = wd.root / "reports"
-    if not root.is_dir():
+    manifests = sorted(root.glob("*/report.manifest.json")) if root.is_dir() else []
+    st.detail = {"reports": len(manifests)}
+    if not manifests:
         return st
-    found = sorted(root.glob("*/report.json"))
-    if not found:
+    wanted_formats = set(cfg.report.format)
+    for path in reversed(manifests):
+        try:
+            manifest = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if select.key is not None and manifest.get("select_key") != select.key:
+            continue
+        covered = set(manifest.get("formats") or ())
+        if not wanted_formats <= covered:
+            st.state = StageState.PARTIAL
+            st.reason = (
+                "the latest report does not cover "
+                f"{', '.join(sorted(wanted_formats - covered))}"
+            )
+            st.detail["latest"] = str(path.parent)
+            return st
+        st.state = StageState.READY
+        st.detail["latest"] = str(path.parent)
         return st
-    st.detail = {"reports": len(found), "latest": str(found[-1])}
-    st.state = StageState.READY
+    st.state = StageState.STALE
+    st.reason = "no report describes the current selection"
     return st
 
 
@@ -351,7 +434,7 @@ def collect(
     )
     stages["subpockets"] = _subpockets_status(wd, cfg, stages["receptor-prepare"])
     stages["select"] = _select_status(wd, cfg, stages["dock"])
-    stages["report"] = _report_status(wd, stages["select"])
+    stages["report"] = _report_status(wd, cfg, stages["select"])
 
     lock = read_lock(wd)
     provided = {

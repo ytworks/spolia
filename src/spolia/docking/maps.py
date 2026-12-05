@@ -11,6 +11,8 @@ scored against byte-identical maps, which is a reproducibility property.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -106,9 +108,17 @@ def build(
         return found
 
     Vina = require_vina()
+    # Generate into a staging directory and publish by moving the finished
+    # files into place. Writing over the live set and republishing afterwards
+    # left the old completion marker standing over half-written maps, so an
+    # interrupted --force rebuild handed the next run a set containing a
+    # zero-byte grid. While staging is in progress a reader sees either the
+    # previous complete set or none at all.
+    staging = prefix.parent / f".staging-{os.getpid()}"
     # write_maps raises an uncaught C++ file_error that aborts the whole
     # process if the directory is missing, so create it first.
-    prefix.parent.mkdir(parents=True, exist_ok=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    staged_prefix = staging / prefix.name
 
     v = Vina(sf_name=scoring, cpu=1, seed=0, verbosity=0)
     v.set_receptor(str(receptor_pdbqt))
@@ -120,8 +130,9 @@ def build(
         force_even_voxels=True,
     )
     try:
-        v.write_maps(map_prefix_filename=str(prefix), overwrite=True)
+        v.write_maps(map_prefix_filename=str(staged_prefix), overwrite=True)
     except Exception as exc:
+        shutil.rmtree(staging, ignore_errors=True)
         raise ExternalToolFailed(
             f"Vina could not write affinity maps to {prefix}: {exc}",
             details={"prefix": str(prefix), "center": list(center), "size": list(size)},
@@ -131,10 +142,28 @@ def build(
             ),
         ) from exc
 
-    found = _publish(prefix)
-    if found is None:
+    staged = sorted(staging.glob(f"{prefix.name}.*.map"))
+    if not staged:
+        shutil.rmtree(staging, ignore_errors=True)
         raise ExternalToolFailed(
             f"Vina reported success but wrote no maps to {prefix}.",
+            details={"prefix": str(prefix)},
+            hint="Run spolia doctor --json; this usually means a full disk.",
+        )
+    try:
+        # The marker goes last, after every file is in place, and is removed
+        # first so no reader can pair it with a partly replaced set.
+        marker = _marker(prefix)
+        marker.unlink(missing_ok=True)
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        for src in staged:
+            src.replace(prefix.parent / src.name)
+        found = _publish(prefix)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    if found is None:
+        raise ExternalToolFailed(
+            f"Maps were written to {prefix} but could not be published.",
             details={"prefix": str(prefix)},
             hint="Run spolia doctor --json; this usually means a full disk.",
         )

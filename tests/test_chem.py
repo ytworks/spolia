@@ -393,6 +393,18 @@ def test_import_key_covers_what_changes_which_molecules_are_read(
     by_id = LibraryImportConfig(format="smiles-csv", id_column="primary")
     assert key_for(first, [src])[0] != key_for(by_id, [src])[0]
 
+    # Under --max-records the order of the inputs decides which molecules are
+    # read at all, so it has to be in the key; for a full read it cannot
+    # change the outcome and must not be.
+    a = tmp_path / "a.smi"
+    a.write_text("c1ccccc1 A\n")
+    b = tmp_path / "b.smi"
+    b.write_text("CCO B\n")
+    full = LibraryImportConfig(format="smi")
+    capped = LibraryImportConfig(format="smi", max_records=1)
+    assert key_for(full, [a, b])[0] == key_for(full, [b, a])[0]
+    assert key_for(capped, [a, b])[0] != key_for(capped, [b, a])[0]
+
     # The seed only decides anything when --sample is in play, and then it
     # decides which molecules survive.
     sampled = LibraryImportConfig(format="smiles-csv", sample=1)

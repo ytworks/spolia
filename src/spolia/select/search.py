@@ -204,8 +204,12 @@ def run_search(
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
+            # trial.number, not len(study.trials): the latter calls
+            # get_trials(deepcopy=True), so counting this way copied the whole
+            # history on every trial -- quadratic, and measurable (0.97s vs
+            # 0.10s over 300 trials).
             callbacks = (
-                [lambda study, trial: check(len(study.trials))]
+                [lambda study, trial: check(trial.number + 1)]
                 if check is not None
                 else None
             )

@@ -251,3 +251,16 @@ def test_timeout_is_enforced_not_just_parsed(workdir: Path, fixtures: Path) -> N
         "--json",
     )
     assert ok.exit_code == 0, ok.stdout
+
+    # 0 means unlimited here as everywhere else in the CLI, so it must not be
+    # read as a deadline that has already passed.
+    unlimited = run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--timeout",
+        "0",
+        "--json",
+    )
+    assert unlimited.exit_code == 0, unlimited.stdout

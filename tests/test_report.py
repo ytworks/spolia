@@ -434,3 +434,47 @@ def test_report_describes_the_set_the_run_just_selected(
         f["fragment_id"]
         for f in again["selected"]  # type: ignore[index]
     ]
+
+
+def test_the_suggested_report_command_describes_this_selection(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    """Following the suggestion after ``select run`` must report the selection
+    that run produced. It reported the newest sets.json instead, so selecting
+    at 2 fragments after 3 described the 3-fragment sets."""
+    import json as js
+
+    from tests.cli_harness import run
+
+    def select(set_size: int) -> object:
+        res = run(
+            "select",
+            "run",
+            "--set-size",
+            str(set_size),
+            "--per-subpocket",
+            "8",
+            "--json",
+        )
+        assert res.exit_code == 0, res.stdout
+        return res
+
+    select(3)
+    last = select(2)
+    assert len(last.json["result"]["best"]["fragments"]) == 2
+
+    # The suggestion names the selection it is about.
+    suggested = [c["command"] for c in last.json["next"]]
+    build = next(c for c in suggested if c.startswith("spolia report build"))
+    assert "--select-key" in build, suggested
+    res = run(*build.split()[1:])
+    assert res.exit_code == 0, res.stdout
+    report = js.loads(Path(res.json["result"]["written"][0]).read_text())
+    assert len(report["sets"][0]["fragments"]) == 2
+
+    # And a bare `report build` describes what this configuration implies,
+    # not whichever file is newest.
+    bare = run("report", "build", "--format", "json", "--json")
+    assert bare.exit_code == 0, bare.stdout
+    bare_report = js.loads(Path(bare.json["result"]["written"][0]).read_text())
+    assert len(bare_report["sets"][0]["fragments"]) == 2

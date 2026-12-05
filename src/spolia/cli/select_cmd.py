@@ -54,40 +54,21 @@ def _subpockets_identity(ctx: Ctx) -> str | None:
 
 
 def _select_key(ctx: Ctx, receptor: dict[str, Any], shortlist_key: str) -> str:
-    from spolia.core.hashing import select_key
-    from spolia.core.provenance import package_version
+    from spolia.select.keys import select_key_for
 
-    cfg = ctx.config.select
-    return select_key(
+    return select_key_for(
+        ctx.config,
         shortlist_key=shortlist_key,
-        score_params=cfg.score.model_dump(),
-        set_size=cfg.set_size,
-        constraints=cfg.constraints.model_dump(),
-        mode=cfg.mode,
-        sampler=cfg.sampler,
-        sampler_params={
-            "trials": cfg.trials,
-            "bruteforce_budget": cfg.bruteforce_budget,
-            "per_subpocket": cfg.per_subpocket,
-            "shortlist_size": cfg.shortlist_size,
-            "max_poses_per_fragment": cfg.max_poses_per_fragment,
-            "subpockets": cfg.subpockets,
-            "subpockets_digest": _subpockets_identity(ctx),
-            "voxel_spacing": cfg.voxel_spacing,
-            "top_k": cfg.top_k,
-            "diversity_jaccard": cfg.diversity_jaccard,
-        },
-        seed=ctx.config.project.seed,
-        tool_versions={"optuna": package_version("optuna") or "unknown"},
+        subpockets_digest=_subpockets_identity(ctx),
     )
 
 
 def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
     from spolia.core import db
     from spolia.core.errors import PosesNotCached
-    from spolia.core.hashing import digest
     from spolia.docking.plan import plan_docks
     from spolia.select import pipeline
+    from spolia.select.keys import shortlist_identity
 
     cfg = ctx.config.select
     env = ctx.envelope()
@@ -107,33 +88,30 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
     # Only the docks this configuration asks for are candidates. Reading every
     # pose stored for the receptor and box let fragments from another library,
     # or poses docked under other parameters, be selected and reported.
-    plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
-    scope = plan.dock_keys
-
+    #
+    # The shortlist key stands in for the pose set: adding fragments
+    # invalidates selection, re-running over the same poses does not.
     con = db.connect(db_path, read_only=True)
     try:
-        n_poses = db.count_poses(con, receptor_key=rk, box_key=bk, dock_keys=scope)
-        n_docks = db.count_docks(
-            con, receptor_key=rk, box_key=bk, status="ok", dock_keys=scope
+        identity = shortlist_identity(
+            ctx.config, ctx.workdir, receptor_key=rk, box_key=bk, con=con
         )
     finally:
         con.close()
-    if n_poses == 0:
+    if identity is None:
+        plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
         raise PosesNotCached(
             f"No cached poses for library {plan.library!r} with these dock parameters.",
             details={
                 "receptor_key": rk,
                 "box_key": bk,
                 "library": plan.library,
-                "docked": n_docks,
                 "planned_docks": len(plan.docks),
                 "unprepared": len(plan.unprepared),
             },
         )
-
-    # The shortlist key stands in for the pose set: adding fragments
-    # invalidates selection, re-running over the same poses does not.
-    shortlist_key = digest("poseset.v1", rk, bk, n_poses, n_docks, plan.identity())
+    shortlist_key, n_poses, _n_docks, plan = identity
+    scope = plan.dock_keys
     skey = _select_key(ctx, receptor, shortlist_key)
     out_dir = ctx.workdir.select_dir(skey)
     results_path = out_dir / "sets.json"
@@ -155,7 +133,7 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
         env.result = _result_payload(payload, cached=True)
         env.add_artifact("sets", str(results_path))
         _replay_warnings(env, payload.get("warnings", []))
-        _suggest_report(env)
+        _suggest_report(env, skey)
         return env
 
     if ctx.dry_run:
@@ -197,12 +175,17 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
             compare=compare,
             bruteforce_budget=cfg.bruteforce_budget,
             dock_keys=scope,
-            check=lambda trials: ctx.check_deadline(done=trials, total=0),
+            # No deadline, no per-trial callback at all.
+            check=(
+                (lambda trials: ctx.check_deadline(done=trials, total=0))
+                if ctx.deadline is not None
+                else None
+            ),
         )
     finally:
         con.close()
 
-    pipeline.write_results(results_path, outcome, top_k=cfg.top_k)
+    pipeline.write_results(results_path, outcome, top_k=cfg.top_k, library=plan.library)
     outcome.subpockets.write(out_dir / "subpockets.json")
     payload = json.loads(results_path.read_text())
 
@@ -217,7 +200,7 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
         level=0,
     )
     _replay_warnings(env, outcome.warnings)
-    _suggest_report(env)
+    _suggest_report(env, skey)
     return env
 
 
@@ -266,13 +249,22 @@ def _replay_warnings(env: Envelope, warnings: list[dict[str, str]]) -> None:
         )
 
 
-def _suggest_report(env: Envelope) -> None:
+def _suggest_report(env: Envelope, select_key: str | None = None) -> None:
+    """Point at *this* selection, not at whichever is newest on disk.
+
+    Without the key, running ``select run`` at one set size after another and
+    then following the suggestion reported the earlier selection, because
+    ``report build`` fell back to the most recently written sets.json.
+    """
+    from spolia.core.hashing import short
+
+    key = f" --select-key {short(select_key)}" if select_key else ""
     env.suggest(
-        "spolia report build --json",
+        f"spolia report build{key} --json",
         "Fragment sets are selected; build the report artifacts.",
     )
     env.suggest(
-        "spolia select show --rank 1 --json",
+        f"spolia select show --rank 1{key} --json",
         "Inspect the best set's per-fragment scores and geometry.",
     )
 

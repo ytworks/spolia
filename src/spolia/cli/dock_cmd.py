@@ -171,20 +171,8 @@ def run_body(ctx: Ctx) -> Envelope:
         have = db.dock_pose_counts(con, receptor_key=rk, box_key=bk)
 
     def _satisfied(dock_key: str) -> bool:
-        """Whether a stored dock already answers what is being asked for.
-
-        ``status='ok'`` alone is not enough: a dock stored under
-        ``--store-poses none`` has no poses and one stored under ``best`` has
-        one, so switching to ``all`` would otherwise report a cache hit and
-        leave the extra modes missing for good.
-        """
         state = have.get(dock_key)
-        if state is None or state[0] != "ok":
-            return False
-        stored = state[1]
-        if cfg.store_poses == "none":
-            return True
-        return stored >= 1 if cfg.store_poses == "best" else stored > 1
+        return state is not None and state.satisfies(cfg.store_poses)
 
     cached = [p for p in planned if cfg.resume and not ctx.force and _satisfied(p[2])]
     todo = [p for p in planned if p not in cached]

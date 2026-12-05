@@ -233,3 +233,47 @@ def test_receptor_ls_is_empty_with_an_actionable_warning(workdir: Path) -> None:
     warning = res.json["warnings"][0]
     assert warning["code"] == "NO_RECEPTORS"
     assert "Ask the human" in warning["hint"]
+
+
+def test_timeout_bounds_the_external_receptor_prep(workdir: Path, fixtures: Path) -> None:
+    """This stage is one external process, so --timeout can only bound it by
+    handing the remaining budget to the subprocess. Checking a deadline after
+    the call would report a timeout having already waited the whole run out --
+    which is what happened: exit 0 after about 1.5 seconds."""
+    import json as js
+    import time
+
+    from tests.cli_harness import run
+
+    from spolia.core.exitcodes import Exit
+
+    box = js.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    argv = [
+        "receptor",
+        "prepare",
+        "--pdb",
+        str(fixtures / "receptor" / "pocket.pdb"),
+        "--center-x",
+        str(box["center"]["x"]),
+        "--center-y",
+        str(box["center"]["y"]),
+        "--center-z",
+        str(box["center"]["z"]),
+        "--size-x",
+        str(box["size"]["x"]),
+        "--size-y",
+        str(box["size"]["y"]),
+        "--size-z",
+        str(box["size"]["z"]),
+    ]
+    started = time.monotonic()
+    res = run(*argv, "--timeout", "0.001", "--json")
+    elapsed = time.monotonic() - started
+    assert res.exit_code == int(Exit.TIMEOUT), res.stdout
+    assert res.json["error"]["code"] == "COMMAND_TIMEOUT"
+    assert elapsed < 1.0, (
+        f"the budget was not enforced on the subprocess ({elapsed:.2f}s)"
+    )
+
+    # Unlimited must still work.
+    assert run(*argv, "--timeout", "0", "--json").exit_code == 0

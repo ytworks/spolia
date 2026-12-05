@@ -377,3 +377,30 @@ def test_a_different_box_is_not_served_by_the_receptor_prepared_for_another(
     assert err["code"] == "RECEPTOR_NOT_PREPARED"
     assert "receptor prepare" in err["hint"]
     assert err["details"]["wanted_box"]["center"][0] == box["center"]["x"] + 8.0
+
+
+def test_a_forced_rebuild_never_publishes_a_half_written_set(tmp_path: Path) -> None:
+    """Writing over the live set and republishing afterwards left the old
+    completion marker standing over half-written maps, so an interrupted
+    --force rebuild handed the next run a set containing a zero-byte grid."""
+    from spolia.docking import maps
+
+    prefix = tmp_path / "maps" / "receptor"
+    prefix.parent.mkdir(parents=True)
+    for name in ("C", "OA"):
+        (prefix.parent / f"receptor.{name}.map").write_text("complete\n")
+    assert maps._publish(prefix) is not None
+
+    # A rebuild that dies after truncating one file: the marker must be gone,
+    # so the partial set cannot be mistaken for the previous complete one.
+    marker = maps._marker(prefix)
+    assert marker.is_file()
+    marker.unlink()
+    (prefix.parent / "receptor.C.map").write_text("")
+    assert maps.existing(prefix) is None
+
+    # And a staging directory left behind by a dead rebuild is not a map set.
+    staging = prefix.parent / ".staging-999"
+    staging.mkdir()
+    (staging / "receptor.N.map").write_text("partial\n")
+    assert maps.existing(prefix) is None

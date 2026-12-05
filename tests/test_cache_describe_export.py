@@ -58,7 +58,13 @@ def project(workdir: Path, fixtures: Path) -> dict[str, str]:
     )
     run("library", "prepare", "--json")
     rekey_pose_cache(workdir)
-    run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
+    # In the config rather than as flags: status answers about the current
+    # configuration, so a selection made with flags the config does not carry
+    # is correctly reported as stale.
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 3\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
+    )
+    run("select", "run", "--json")
 
     con = sqlite3.connect(cache)
     try:
@@ -461,3 +467,36 @@ def test_status_advances_past_docking_once_the_poses_are_there(
     assert not after.json["result"]["next_commands"], (
         "with every stage ready the loop must stop"
     )
+
+
+def test_status_answers_about_the_current_configuration(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """``status`` claimed every stage ready after a config change that makes
+    ``select run`` a cache miss, and returned no next_commands -- so an agent
+    following the loop would stop with work still to do. Asking for one more
+    report format read as ready too."""
+    assert run("report", "build", "--json").exit_code == 0
+    ready = run("status", "--json")
+    assert ready.json["result"]["stages"]["report"]["state"] == "ready"
+    assert not ready.json["result"]["next_commands"]
+
+    # A different set size: the stored selection is not this configuration's.
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 4\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
+    )
+    changed = run("status", "--json")
+    stages = changed.json["result"]["stages"]
+    assert stages["select"]["state"] == "stale", stages["select"]
+    nxt = [c["command"] for c in changed.json["result"]["next_commands"]]
+    assert any("select run" in c for c in nxt), nxt
+
+    # Back to the selection that exists, but asking for a format no report
+    # covers: the report stage is partial, not ready.
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 3\nper_subpocket = 8\n\n[report]\nformat = ["json", "md"]\n'
+    )
+    partial = run("status", "--json")
+    report = partial.json["result"]["stages"]["report"]
+    assert report["state"] == "partial", report
+    assert "md" in report["reason"]

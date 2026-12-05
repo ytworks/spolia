@@ -469,10 +469,19 @@ def _largest_feasible_k(scorer: SetScorer, candidates: list[Pose], wanted: int) 
     return len(members)
 
 
-def write_results(path: Path, outcome: SelectOutcome, *, top_k: int) -> None:
-    """Persist the ranked sets next to the study."""
+def write_results(
+    path: Path, outcome: SelectOutcome, *, top_k: int, library: str | None = None
+) -> None:
+    """Persist the ranked sets next to the study.
+
+    ``library`` travels with the result because the report needs the library
+    the selection was actually about: reading the configured import name
+    instead reported ``default`` for a selection over another library, and
+    looked up the SMILES in the wrong manifest.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
+        "library": library,
         "search": outcome.search.describe(),
         "space": outcome.space_description,
         "subpockets": {

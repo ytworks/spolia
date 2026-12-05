@@ -61,12 +61,125 @@ class LabelAssignment:
         return n
 
 
+def _unrank_combination(index: int, n: int, k: int) -> tuple[int, ...]:
+    """The ``index``-th k-combination of ``range(n)``, in lexicographic order.
+
+    Used to address one assignment without building the others: the count can
+    reach C(40, 8) = 76,904,685, which must not be materialized just to let a
+    sampler pick a handful.
+    """
+    out: list[int] = []
+    start = 0
+    remaining = k
+    while remaining:
+        for value in range(start, n - remaining + 1):
+            block = math.comb(n - value - 1, remaining - 1)
+            if index < block:
+                out.append(value)
+                start = value + 1
+                remaining -= 1
+                break
+            index -= block
+        else:  # pragma: no cover - defensive; index was validated by caller
+            raise IndexError("combination index out of range")
+    return tuple(out)
+
+
+def _elementary_symmetric(sizes: list[int], degree: int) -> int:
+    """Sum over all ``degree``-subsets of the product of their sizes.
+
+    That is exactly the number of encoded points contributed by all label
+    combinations of that size, so the space size is arithmetic rather than a
+    walk over every assignment.
+    """
+    table = [0] * (degree + 1)
+    table[0] = 1
+    for size in sizes:
+        for d in range(min(degree, len(sizes)), 0, -1):
+            table[d] += table[d - 1] * size
+    return table[degree]
+
+
+@dataclass(frozen=True, slots=True)
+class AssignmentIndex:
+    """Label assignments addressed by index, built only when asked for.
+
+    Including the unassigned poses made the assignment count combinatorial in
+    (labelled sub-pockets + unassigned poses), so materializing the list cost
+    gigabytes before the sampler had even been chosen -- while ``--trials 1``
+    needs exactly one of them.
+    """
+
+    labels: tuple[int, ...]
+    buckets: tuple[tuple[int, ...], ...]
+    pool: tuple[int, ...]
+    set_size: int
+
+    @property
+    def _blocks(self) -> list[tuple[int, int, int]]:
+        """``(n_free, count_free, count_labelled)`` per block, in index order."""
+        out: list[tuple[int, int, int]] = []
+        for n_free in range(0, min(self.set_size, len(self.pool)) + 1):
+            n_labelled = self.set_size - n_free
+            if n_labelled > len(self.labels):
+                continue
+            out.append(
+                (
+                    n_free,
+                    math.comb(len(self.pool), n_free),
+                    math.comb(len(self.labels), n_labelled),
+                )
+            )
+        return out
+
+    def __len__(self) -> int:
+        return sum(free * lab for _, free, lab in self._blocks)
+
+    def __getitem__(self, index: int) -> LabelAssignment:
+        if index < 0:
+            index += len(self)
+        if index < 0:
+            raise IndexError(index)
+        for n_free, count_free, count_labelled in self._blocks:
+            block = count_free * count_labelled
+            if index >= block:
+                index -= block
+                continue
+            free_rank, label_rank = divmod(index, count_labelled)
+            free = tuple(
+                self.pool[i]
+                for i in _unrank_combination(free_rank, len(self.pool), n_free)
+            )
+            chosen = _unrank_combination(
+                label_rank, len(self.labels), self.set_size - n_free
+            )
+            return LabelAssignment(
+                labels=tuple(self.labels[i] for i in chosen) + (-1,) * n_free,
+                buckets=tuple(self.buckets[i] for i in chosen),
+                fixed=free,
+            )
+        raise IndexError(index)
+
+    def __iter__(self) -> Any:
+        for i in range(len(self)):
+            yield self[i]
+
+    @property
+    def total_points(self) -> int:
+        """Encoded points across every assignment, without enumerating them."""
+        sizes = [max(1, len(b)) for b in self.buckets]
+        total = 0
+        for n_free, count_free, _ in self._blocks:
+            total += count_free * _elementary_symmetric(sizes, self.set_size - n_free)
+        return total
+
+
 @dataclass(slots=True)
 class Space:
     """The encoded search space for one ``select`` run."""
 
     set_size: int
-    assignments: list[LabelAssignment]
+    assignments: AssignmentIndex | list[LabelAssignment]
     exclusive: bool
     n_subpockets: int
     per_subpocket: int
@@ -79,6 +192,8 @@ class Space:
     def size(self) -> int:
         """Number of distinct encoded points, i.e. what brute force enumerates."""
         if self.exclusive:
+            if isinstance(self.assignments, AssignmentIndex):
+                return self.assignments.total_points
             return sum(a.size for a in self.assignments)
         n = len(self.pool)
         if n < self.set_size:
@@ -129,38 +244,25 @@ def build_space(
         # them. Enumerating only the labelled buckets would let brute force
         # report "proven" while a better feasible set went unexamined, which
         # is worse than not searching it at all.
-        pool = tuple(unlabelled[:per_subpocket])
-        assignments: list[LabelAssignment] = []
-        for n_free in range(0, min(set_size, len(pool)) + 1):
-            n_labelled = set_size - n_free
-            if n_labelled > len(labelled):
-                continue
-            for free in itertools.combinations(pool, n_free):
-                for combo in itertools.combinations(labelled, n_labelled):
-                    # Trim here as well as in the shortlist. The budget
-                    # decision in choose_sampler assumes the space is bounded
-                    # by the per-bucket caps, and that must hold whatever the
-                    # caller passed in -- otherwise an untrimmed shortlist
-                    # silently blows past the budget and the "exhaustive"
-                    # claim is wrong.
-                    buckets = tuple(
-                        tuple(groups[label][:per_subpocket]) for label in combo
-                    )
-                    if all(buckets) or not combo:
-                        assignments.append(
-                            LabelAssignment(
-                                labels=combo + (-1,) * n_free,
-                                buckets=buckets,
-                                fixed=free,
-                            )
-                        )
+        #
+        # Trim here as well as in the shortlist. The budget decision in
+        # choose_sampler assumes the space is bounded by the per-bucket caps,
+        # and that must hold whatever the caller passed in -- otherwise an
+        # untrimmed shortlist silently blows past the budget and the
+        # "exhaustive" claim is wrong.
+        usable = tuple(label for label in labelled if groups[label][:per_subpocket])
         return Space(
             set_size=set_size,
-            assignments=assignments,
+            assignments=AssignmentIndex(
+                labels=usable,
+                buckets=tuple(tuple(groups[label][:per_subpocket]) for label in usable),
+                pool=tuple(unlabelled[:per_subpocket]),
+                set_size=set_size,
+            ),
             exclusive=True,
             n_subpockets=len(labelled),
             per_subpocket=per_subpocket,
-            unlabelled_pool=len(pool),
+            unlabelled_pool=len(unlabelled[:per_subpocket]),
         )
 
     # Fewer sub-pockets than slots, or exclusivity disabled: one pool, searched

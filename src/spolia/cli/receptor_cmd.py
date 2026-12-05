@@ -87,7 +87,29 @@ def prepare_body(ctx: Ctx) -> Envelope:
 
     ctx.workdir.ensure()
     ctx.log(f"preparing receptor from {pdb.name}", level=0)
-    prepared = rp.prepare(cfg, out_dir=out_dir)
+    # This stage is one external process, so the only way --timeout can bound
+    # it is to hand the remaining budget to the subprocess: checking a
+    # deadline afterwards would report a timeout having already waited it out.
+    from spolia.core.errors import CommandTimeout, ExternalToolFailed
+
+    ctx.check_deadline()
+    left = ctx.time_left()
+    try:
+        prepared = rp.prepare(
+            cfg,
+            out_dir=out_dir,
+            **({"timeout": left} if left is not None else {}),
+        )
+    except ExternalToolFailed as exc:
+        # The tool was killed by the budget the caller set, so report that
+        # rather than blaming Meeko for stopping.
+        if left is not None and ctx.time_left() is not None and ctx.time_left() <= 0:
+            raise CommandTimeout(
+                f"The --timeout of {ctx.timeout}s was exceeded while "
+                f"preparing the receptor.",
+                details={"timeout_s": ctx.timeout, "command": ctx.command},
+            ) from exc
+        raise
     rp.write_meta(meta_path, prepared, cfg)
 
     env.result = {

@@ -102,6 +102,45 @@ def _load_pose_geometry(
         con.close()
 
 
+def _current_select_key(ctx: Ctx) -> str | None:
+    """The selection key the current configuration implies, if it is knowable.
+
+    Returns None when the workdir cannot answer -- no database, an ambiguous
+    receptor, no poses in scope -- in which case the caller falls back to the
+    newest result on disk rather than failing a report that could be built.
+    """
+    from spolia.core import db
+    from spolia.select.keys import select_key_for, shortlist_identity
+
+    if not ctx.workdir.db.is_file():
+        return None
+    try:
+        from spolia.cli.dock_cmd import _resolve_receptor
+        from spolia.cli.select_cmd import _subpockets_identity
+
+        receptor = _resolve_receptor(ctx)
+        con = db.connect(ctx.workdir.db, read_only=True)
+        try:
+            identity = shortlist_identity(
+                ctx.config,
+                ctx.workdir,
+                receptor_key=str(receptor["receptor_key"]),
+                box_key=str(receptor["box_key"]),
+                con=con,
+            )
+        finally:
+            con.close()
+        if identity is None:
+            return None
+        return select_key_for(
+            ctx.config,
+            shortlist_key=identity[0],
+            subpockets_digest=_subpockets_identity(ctx),
+        )
+    except Exception:
+        return None
+
+
 def build_body(
     ctx: Ctx,
     *,
@@ -123,7 +162,13 @@ def build_body(
     chosen_formats = formats or list(cfg.format)
     limit = top_k if top_k is not None else cfg.top_k
 
-    sets_path = _latest_sets(ctx, select_key)
+    # Without an explicit key, describe the selection this configuration
+    # would produce rather than whichever sets.json is newest: after
+    # selecting at one set size and then another, following the suggested
+    # report command described the earlier selection.
+    sets_path = _latest_sets(ctx, select_key or _current_select_key(ctx))
+    if sets_path is None and select_key is None:
+        sets_path = _latest_sets(ctx, None)
     if sets_path is None:
         raise StageNotReady(
             "No selection results found in this workdir.",
@@ -138,7 +183,9 @@ def build_body(
             hint="Re-run: spolia select run --json",
         )
 
-    library = ctx.config.library_import.name
+    # The library the selection was about, not whatever the config's import
+    # section happens to name now.
+    library = payload.get("library") or ctx.config.library_import.name
     smiles = _smiles_by_fragment(ctx, library)
     for entry in payload["sets"]:
         for frag in entry.get("fragments", []):
@@ -242,10 +289,24 @@ def build_body(
         role = Path(path_str).suffix.lstrip(".")
         env.add_artifact(f"report_{role}", path_str, bytes=Path(path_str).stat().st_size)
     env.counts = Counts(total=len(chosen_formats), done=len(written))
+    # Record which selection and which formats this report covers, so
+    # ``status`` can tell a current report from a stale or partial one
+    # instead of treating any report at all as "ready".
+    manifest = {
+        "select_key": select_key or _current_select_key(ctx),
+        "sets_file": str(sets_path),
+        "formats": chosen_formats,
+        "written": written,
+        "run_id": ctx.run_id,
+    }
+    (target / "report.manifest.json").write_text(
+        json.dumps(manifest, separators=(",", ":"), sort_keys=True) + "\n"
+    )
     env.result = {
         "out_dir": str(target),
         "written": written,
         "formats": chosen_formats,
+        "select_key": manifest["select_key"],
         "sets_reported": min(limit, len(payload["sets"])),
         "caveats": list(builders.CAVEATS),
     }

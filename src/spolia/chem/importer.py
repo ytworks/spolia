@@ -100,6 +100,13 @@ def key_for(
     params = {k: getattr(cfg, k) for k in KEY_PARAMS}
     if cfg.sample:
         params["sample_seed"] = seed
+    if cfg.max_records:
+        # library_key sorts the digests, because for a full read the order of
+        # the files cannot change the outcome. Under --max-records it decides
+        # which molecules are read at all, so the order has to be recorded:
+        # reading A then B and B then A produced the same key and the second
+        # run reused the first one's manifest.
+        params["ordered_input_digests"] = [i["digest"] for i in inputs]
     return library_key(
         input_digests=[i["digest"] for i in inputs], import_params=params
     ), inputs

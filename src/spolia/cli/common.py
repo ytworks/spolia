@@ -69,6 +69,7 @@ class Ctx:
     run_id: str = field(default_factory=new_run_id)
     argv_digest: str = ""
     schema_version: str = "1"
+    #: ``--timeout`` as given; 0 means unlimited.
     timeout: float | None = None
     log_format: str = "text"
     #: ``time.monotonic()`` value past which the command must stop. Derived
@@ -251,9 +252,11 @@ def build_ctx(
         argv_digest=digest(sys.argv[1:]),
         schema_version=schema_version,
         timeout=uni.get("timeout"),
+        # 0 means unlimited here as everywhere else in the CLI, so it must
+        # not become a deadline that has already passed.
         deadline=(
             time.monotonic() + float(uni["timeout"])
-            if uni.get("timeout") is not None
+            if uni.get("timeout") not in (None, 0, 0.0)
             else None
         ),
         # JSON progress when asked, and by default whenever stdout is JSON:
