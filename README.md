@@ -12,9 +12,17 @@ Humans get `--text`.
 
 ## Status
 
-Early development. The CLI contract, configuration, and project-state
-machinery are in place; the docking and selection stages are being built on
-top of them.
+Working end to end. One command takes a fragment library to ranked, ranked
+fragment sets with reports:
+
+```bash
+spolia run --config spolia.toml --json
+```
+
+On the bundled 40-fragment fixture against the 1IEP pocket that is about 15
+seconds on 128 cores: 30 fragments survive import, dock into 598 poses, and
+yield 22 diverse 3-fragment sets found by exhaustive search
+(`optimality: proven`).
 
 ## Install
 
@@ -28,6 +36,11 @@ docker run --rm --user $(id -u):$(id -g) \
   -v /data/enamine:/data/library:ro \
   ghcr.io/ytworks/spolia:latest doctor --json
 ```
+
+`doctor` is the canonical "is my setup right" call: it checks the Vina backend,
+the chemistry stack, the cgroup-aware core count, free disk, and whether SQLite
+WAL works on the filesystem you mounted (it does not on NFS, and that is worth
+knowing before hour nine of a docking run).
 
 From source:
 
@@ -77,6 +90,28 @@ spolia status --json          # tells you the next valid command
 part and it runs once. **Stage B** selects the best k-fragment set from those
 cached poses with no re-docking, so changing a scoring weight or `--set-size`
 re-runs in seconds rather than hours.
+
+## How the set is chosen
+
+Optuna is the only optimizer. That makes one question unavoidable: how do you
+know the answer is good? Two ways, and spolia always says which one you got.
+
+**When the encoded search space is small enough, it is enumerated.** The
+encoding is deliberately aggressive — sub-pocket assignments are enumerated
+outside Optuna, and only the top `--per-subpocket` poses per region are
+considered — so a 3-fragment problem typically comes to a few thousand points.
+`--sampler auto` computes that size and picks Optuna's `BruteForceSampler`
+whenever it fits `--bruteforce-budget`, which reports `optimality: proven`.
+
+**When it does not fit, you get `optimality: not_proven` and a warning saying
+so.** TPE has been measured scoring *identically to random search* on this
+problem shape, so `--compare` runs random as a control and warns when the
+sampler is not earning its budget. A third warning fires when the best set
+first appeared in the last tenth of the run, which means the search was still
+improving when it stopped.
+
+Proven optimality is **within the shortlist**, never within the library. Every
+report says so, and reports what was searched.
 
 Fragments get `--num-modes 20 --energy-range 5.0` rather than Vina's
 defaults, because the defaults truncate by energy and discard exactly the

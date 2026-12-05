@@ -70,7 +70,31 @@ produces confident, worthless results. On `BOX_REQUIRED`, ask:
 > What box center (x, y, z) and size (x, y, z) should I dock into for this
 > target?
 
-## 5. Long-running work
+## 5. Running the whole pipeline
+
+`spolia run` chains every stage from a config file and takes no stage-specific
+flags, so there is one place to look:
+
+```bash
+spolia run --config spolia.toml --json
+spolia run --config - --json < config.json      # config on stdin
+spolia run --to dock --json                     # stop after docking
+spolia run --from select --json                 # resume from selection
+```
+
+The config accepts either layout: TOML's `[library.import]` sections, or the
+flat model field names (`library_import`) you see in `spolia schema --json`.
+Both work identically.
+
+Each stage reports its own mini-envelope under `result.stages[]`. If a stage
+fails, **the run surfaces that stage's own error** — code, hint and all — plus
+`details.stage` and `details.stages_remaining`, so you act on the real problem
+rather than on "a stage failed".
+
+`--force` is never cascaded across stages: use `--force-stage <stage>` to redo
+exactly one. Forcing everything would re-dock the whole library.
+
+## 6. Long-running work
 
 `dock run` and `library prepare` are marked `long_running: true` in
 `spolia schema --json`. For those:
@@ -90,7 +114,7 @@ If your tool invocation has a hard timeout, prefer either:
 Progress arrives on stderr as JSONL when you pass `--log-format json`. Work is
 checkpointed per ligand, so an interrupted run resumes.
 
-## 6. Do not
+## 7. Do not
 
 - **Do not parse `--help`.** Use `spolia schema --json`.
 - **Do not use `--force` to "fix" something.** Read `spolia status --json`
@@ -102,7 +126,7 @@ checkpointed per ligand, so an interrupted run resumes.
 - Do not re-run a stage because it printed `status: "noop"`. That means the
   cache was complete and there was nothing to do.
 
-## 7. Cost awareness
+## 8. Cost awareness
 
 Every option in `spolia schema --json` carries `affects_cache_key`. Changing an
 option where that is `true` invalidates cached work; for `dock run` that can
@@ -114,7 +138,7 @@ If a dependency upgrade would otherwise orphan an expensive docking cache,
 `--ignore-tool-versions` excludes tool versions from the keys. It adds a
 permanent `TOOL_VERSION_MISMATCH` warning to every later envelope.
 
-## 8. What the results do and do not mean
+## 9. What the results do and do not mean
 
 Read this before reporting findings to a human.
 
@@ -125,6 +149,23 @@ Read this before reporting findings to a human.
   information. spolia reports the top 30 sets for this reason — there is no
   single "best" set.
 - A 3-5 fragment set implies a linked molecule far above lead-like size
-  (k=5 is roughly 83 heavy atoms, MW ~1150). The report prints the implied size
+  (k=5 is roughly 87 heavy atoms, MW ~1150). The report prints the implied size
   as a warning. Treat a set as a map of sub-pocket hypotheses and growth
   vectors, not as a blueprint for one molecule.
+- **Read `result.search.optimality` before reporting a set as "the best".**
+  `proven` means the encoded space was enumerated, so the set is optimal
+  *within the shortlist* — only the top `--per-subpocket` poses per sub-pocket
+  were considered, never the whole library. `not_proven` means a sampler
+  searched part of the space and found this; it may not be the best that
+  exists.
+- Three warnings qualify the answer and all of them exit 0, so you must read
+  them rather than rely on the exit code: `OPTUNA_NOT_EXHAUSTIVE` (no proof),
+  `OPTUNA_UNDER_BUDGETED` (raise `--trials`), and
+  `OPTUNA_NO_BETTER_THAN_RANDOM` (the sampler is not helping; lower
+  `--per-subpocket` for an exhaustive run instead of trusting it). A tie with
+  random on a small space is a *correct* outcome, not a failure.
+- `SUBPOCKETS_NOT_RESOLVED` means coverage could not discriminate at all,
+  because only one region held any pose. Prefer `--subpockets receptor`, which
+  decomposes the cavity independently of the scoring function; clustering pose
+  hot spots resolves one region on real data where the cavity route resolves
+  five.

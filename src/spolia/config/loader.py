@@ -98,7 +98,36 @@ def _normalize_toml(raw: dict[str, Any]) -> dict[str, Any]:
             own = _flatten_box(own)
         if own:
             _deep_set(out, model_path, _deep_merge(_lookup(out, model_path) or {}, own))
+
+    # Also accept the *model* layout directly, e.g. {"library_import": {...}}
+    # alongside TOML's [library.import]. An agent writing JSON will reach for
+    # the field names it sees in `spolia schema`, and silently ignoring them
+    # produced a config that parsed cleanly and configured nothing.
+    for model_path in set(TOML_SECTIONS.values()):
+        head = model_path.split(".")[0]
+        if head not in raw or not isinstance(raw[head], dict):
+            continue
+        if head in {part.split(".")[0] for part in TOML_SECTIONS}:
+            # A TOML-layout section of the same name was already handled.
+            continue
+        _deep_set(out, head, _deep_merge(_lookup(out, head) or {}, raw[head]))
+    for key, value in raw.items():
+        if key in _MODEL_SECTIONS and isinstance(value, dict):
+            node = _flatten_box(value) if key == "receptor" else value
+            _deep_set(out, key, _deep_merge(_lookup(out, key) or {}, node))
     return out
+
+
+#: Top-level model field names, accepted as an alternative to TOML sections.
+_MODEL_SECTIONS = {
+    "project",
+    "library_import",
+    "library_prepare",
+    "receptor",
+    "dock",
+    "select",
+    "report",
+}
 
 
 def _lookup(tree: dict[str, Any], dotted: str) -> Any:
@@ -111,7 +140,13 @@ def _lookup(tree: dict[str, Any], dotted: str) -> Any:
 
 
 def _flatten_box(section: dict[str, Any]) -> dict[str, Any]:
-    """Accept ``center = {x=..}``, ``center = [x,y,z]`` or flat ``center_x``."""
+    """Accept ``center = {x=..}``, ``center = [x,y,z]`` or flat ``center_x``.
+
+    Given a whole ``receptor`` mapping, its nested ``box`` is normalized in
+    place so the model layout and the TOML layout agree.
+    """
+    if "box" in section and isinstance(section["box"], dict):
+        return {**section, "box": _flatten_box(section["box"])}
     flat: dict[str, Any] = {}
     for group in ("center", "size"):
         node = section.get(group)
@@ -187,6 +222,12 @@ def read_config_stdin() -> dict[str, Any]:
         raise ConfigInvalid(
             "--config - was given but stdin was empty.",
             details={"source": "stdin"},
+            hint=(
+                "Pipe the config in, e.g. `spolia run --config - --json "
+                "< config.json`. Inside a container stdin must be attached "
+                "too: `docker run -i ... --config -`. To read a file instead, "
+                "pass its path: --config <path>."
+            ),
         )
     try:
         raw = json.loads(text)

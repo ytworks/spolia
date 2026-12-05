@@ -19,6 +19,18 @@ from spolia.core.envelope import Envelope, Status
 from spolia.core.errors import IncompleteCommand
 from spolia.core.exitcodes import Exit
 
+#: Pipeline stages, in dependency order. Mirrors spolia.cli.run_cmd.STAGES,
+#: declared here so the CLI surface does not import the stage bodies at
+#: startup.
+_STAGES = (
+    "library-import",
+    "library-prepare",
+    "receptor-prepare",
+    "dock",
+    "select",
+    "report",
+)
+
 if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
     os.environ.setdefault("NO_COLOR", "1")
     os.environ.setdefault("TERM", "dumb")
@@ -927,6 +939,60 @@ def library_ls() -> None:
     from spolia.cli.library_cmd import ls_body
 
     run_command(click.get_current_context(), "library ls", ls_body)
+
+
+@app.command("run")
+def run_pipeline(
+    from_stage: str = typer.Option(
+        "library-import",
+        "--from",
+        click_type=click.Choice(list(_STAGES)),
+        help="First stage to execute.",
+    ),
+    to_stage: str = typer.Option(
+        "report",
+        "--to",
+        click_type=click.Choice(list(_STAGES)),
+        help="Last stage to execute.",
+    ),
+    skip: list[str] = typer.Option(
+        None,
+        "--skip",
+        click_type=click.Choice(list(_STAGES)),
+        help="Skip a stage (repeatable).",
+    ),
+    force_stage: list[str] = typer.Option(
+        None,
+        "--force-stage",
+        click_type=click.Choice(list(_STAGES)),
+        help="Force one stage to ignore its cache. --force is never cascaded.",
+    ),
+    stop_on: str = typer.Option(
+        "error",
+        "--stop-on",
+        click_type=click.Choice(["error", "never"]),
+        help="Stop at the first failing stage, or keep going.",
+    ),
+) -> None:
+    """Run the whole pipeline from a config file.
+
+    Takes no stage-specific flags: stage parameters live in the config, so
+    there is one place to look and nothing can shadow anything else.
+    """
+    from spolia.cli.run_cmd import run_body
+
+    run_command(
+        click.get_current_context(),
+        "run",
+        lambda ctx: run_body(
+            ctx,
+            from_stage=from_stage,
+            to_stage=to_stage,
+            skip=list(skip or []),
+            stop_on=stop_on,
+            force_stage=list(force_stage or []),
+        ),
+    )
 
 
 def build_cli() -> click.Command:

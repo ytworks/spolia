@@ -471,6 +471,34 @@ Requires: `sets_selected`
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
+### `spolia run`
+
+Run the whole pipeline from a config file.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--force-stage` | string (library-import/library-prepare/receptor-prepare/dock/select/report) |  |  | Force one stage to ignore its cache. --force is never cascaded. |
+| `--from` | string (library-import/library-prepare/receptor-prepare/dock/select/report) | `library-import` |  | First stage to execute. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--skip` | string (library-import/library-prepare/receptor-prepare/dock/select/report) |  |  | Skip a stage (repeatable). |
+| `--stop-on` | string (error/never) | `error` |  | Stop at the first failing stage, or keep going. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--to` | string (library-import/library-prepare/receptor-prepare/dock/select/report) | `report` |  | Last stage to execute. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
 ### `spolia schema`
 
 Dump the machine-readable capability description of this CLI.

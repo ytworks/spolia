@@ -1,0 +1,29 @@
+# Scientific stack for the spolia image.
+#
+# conda-forge rather than pip, on measured grounds: the `vina` PyPI wheels for
+# 1.2.7 are manylinux/musllinux **x86_64 only** (CPython 3.8-3.12), with no
+# aarch64 and no macOS wheel, so a pip-based image cannot be multi-arch.
+# conda-forge ships vina 1.2.7 for linux-64, linux-aarch64, linux-ppc64le,
+# osx-64 and osx-arm64, with python bindings built for py3.10-3.14.
+#
+# The painful part is not Vina alone but the combination of RDKit + Boost +
+# Python ABI, and conda-forge is the only channel that solves that combination
+# as one consistent set.
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - vina=1.2.7
+  - rdkit>=2024.3
+  - numpy>=1.26
+  - scipy>=1.11
+  - gemmi>=0.6          # meeko imports it but does not declare it
+  - zstandard>=0.22
+  - pip
+  - pip:
+      # Pure-python, and newer on PyPI than on conda-forge.
+      - meeko>=0.8
+      - optuna>=3.6,<6
+      - typer>=0.12,<0.17
+      - pydantic>=2.7,<3
+      - jinja2>=3.1
