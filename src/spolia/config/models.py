@@ -225,7 +225,41 @@ class DockConfig(_Base):
     resume: bool = True
     checkpoint_every: int = Field(200, ge=1)
     max_fragments: int = Field(0, ge=0)
-    shard: str | None = Field(None, pattern=r"^\d+/\d+$")
+    shard: str | None = Field(
+        None,
+        pattern=r"^\d+/\d+$",
+        description=(
+            "Process shard I/N: a stable hash partition of the ligands, so "
+            "shards never overlap and together cover everything. 0 <= I < N "
+            "and N >= 1."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _shard_is_a_usable_partition(self) -> DockConfig:
+        """``I/N`` has to describe a partition, not just look like one.
+
+        The pattern alone accepted 0/0, which reached the partition
+        arithmetic and divided by zero -- an INTERNAL error out of
+        ``spolia status``, which is supposed to survive any workdir. A bad
+        value is a configuration mistake, so it is reported as one, from
+        every command that reads the config.
+        """
+        if self.shard is None:
+            return self
+        index, _, count = self.shard.partition("/")
+        i, n = int(index), int(count)
+        if n < 1:
+            raise ValueError(
+                f"shard count must be at least 1, got {self.shard!r}; "
+                "use I/N with N >= 1, or omit --shard"
+            )
+        if i >= n:
+            raise ValueError(
+                f"shard index must be below the count, got {self.shard!r}; "
+                f"valid indices for {n} shard(s) are 0..{n - 1}"
+            )
+        return self
 
 
 class ScoreConfig(_Base):

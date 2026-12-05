@@ -526,27 +526,48 @@ def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> Stage
 
 
 def _no_poses_hint(cfg: SpoliaConfig, facts: _Facts, cmd: str) -> str:
-    """Why nothing is selectable, and what to do about that exact cause."""
+    """Why nothing is selectable, and the command that fixes *all* of it.
+
+    The causes compose: an empty shard and ``--store-poses none`` can both be
+    true, and advising only the first left the caller running docking again
+    for nothing, because the re-run still kept no poses. So every cause that
+    applies is named, and the suggested command carries every flag they need.
+    """
+    causes: list[str] = []
+    flags: list[str] = []
+
     if facts.shard_is_empty:
-        return (
-            "This shard holds no ligands, so it produced no poses. Dock the "
-            "other shards -- spolia dock run --shard I/N --json for each I -- "
-            f"or drop --shard, then: {cmd}"
+        causes.append("this shard holds no ligands, so it produced no poses")
+        # Dropping --shard is the single-command route; docking the other
+        # shards is the alternative, and is mentioned below.
+        flags.append("--shard-less")
+    if cfg.dock.store_poses == "none":
+        causes.append("--store-poses none keeps no poses to select from")
+        flags.append("--store-poses all")
+    elif facts.dock_states and not facts.selectable_poses:
+        causes.append(
+            "the cached docks hold no poses selection can read -- a re-dock "
+            "that failed leaves its old rows behind"
         )
-    if cfg.dock.store_poses == "none" and facts.docks_satisfied:
-        return (
-            "Docking completed with --store-poses none, so no poses were "
-            "kept and there is nothing to select from. Re-run storing them: "
-            f"spolia dock run --store-poses all --json, then: {cmd}"
+    if not causes:
+        causes.append("no poses are cached for this library and these dock parameters")
+
+    run_flags = [f for f in flags if f != "--shard-less"]
+    tail = (" " + " ".join(run_flags)) if run_flags else ""
+    if "--shard-less" in flags and cfg.dock.shard:
+        # A shard set in the config cannot be cleared by a flag, so the
+        # followable route is to run every shard -- a flag overrides the
+        # config -- and the config edit is the alternative. Advising
+        # "without --shard" was not a thing the caller could do.
+        count = int(cfg.dock.shard.partition("/")[2])
+        advice = (
+            f"Dock every shard: spolia dock run --shard I/{count}{tail} --json "
+            f"for I = 0..{count - 1}; or remove dock.shard from the config and "
+            f"run: spolia dock run{tail} --json"
         )
-    if facts.dock_states and not facts.selectable_poses:
-        return (
-            "The cached docks for this library hold no usable poses -- a "
-            "re-dock that failed leaves its old rows behind, and selection "
-            "does not read them. Re-run: spolia dock run --json, then: "
-            f"{cmd}"
-        )
-    return f"Run: spolia dock run --json, then: {cmd}"
+    else:
+        advice = f"Re-run docking: spolia dock run{tail} --json"
+    return f"{', and '.join(causes)}. {advice}, then: {cmd}"
 
 
 def collect(

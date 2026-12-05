@@ -8512,6 +8512,7 @@
                 }
               ],
               "default": null,
+              "description": "Process shard I/N: a stable hash partition of the ligands, so shards never overlap and together cover everything. 0 <= I < N and N >= 1.",
               "title": "Shard"
             },
             "store_poses": {

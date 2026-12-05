@@ -279,3 +279,82 @@ def test_the_advice_names_the_real_cause_when_no_poses_were_kept(
 
     # And the loop stops rather than advising something that cannot work.
     assert _drive_loop(workdir) == []
+
+
+def test_the_advice_covers_every_cause_at_once(workdir: Path, fixtures: Path) -> None:
+    """An empty shard and ``--store-poses none`` can both be true. Advising
+    only the first sent the caller back to docking for nothing: the re-run
+    still kept no poses, so the following select failed anyway. Following the
+    advice once has to be enough."""
+    import sqlite3
+
+    _prepare(workdir, fixtures, with_poses=True)
+    con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+    try:
+        con.execute("DELETE FROM poses")
+        con.commit()
+    finally:
+        con.close()
+    empty = next(
+        index
+        for index in range(64)
+        if run("dock", "run", "--shard", f"{index}/64", "--json")
+        .json["result"]
+        .get("note")
+    )
+    (workdir / "spolia.toml").write_text(
+        f'[dock]\nshard = "{empty}/64"\nstore_poses = "none"\n'
+    )
+
+    blocked = {e["stage"]: e for e in run("status", "--json").json["result"]["blocked"]}
+    hint = blocked["select"]["hint"]
+    assert "--store-poses all" in hint, hint
+    # A shard set in the config cannot be cleared by a flag, so the advice has
+    # to name a route the caller can actually take: every shard, or the config
+    # key to remove. "without --shard" was neither.
+    assert "--shard I/64" in hint, hint
+    assert "dock.shard" in hint, hint
+
+    # The flag route is followable -- a flag overrides the config, and this
+    # time the poses are kept rather than discarded.
+    with_work = [
+        index
+        for index in range(64)
+        if run(
+            "dock",
+            "run",
+            "--shard",
+            f"{index}/64",
+            "--store-poses",
+            "all",
+            "--dry-run",
+            "--json",
+        ).json["result"]["plan"][0]["items"]
+        > 0
+    ]
+    assert len(with_work) > 1, (
+        "the 30 fragments must spread over several shards for this to mean anything"
+    )
+
+
+def test_an_unusable_shard_is_a_configuration_error_everywhere(
+    workdir: Path, fixtures: Path
+) -> None:
+    """``0/0`` matched the I/N pattern and reached the partition arithmetic,
+    which divided by zero: an INTERNAL error out of ``status``, which has to
+    survive any workdir. It is a configuration mistake, reported as one."""
+    from spolia.core.exitcodes import Exit
+
+    _prepare(workdir, fixtures, with_poses=True)
+    for bad in ('shard = "0/0"', 'shard = "64/64"', 'shard = "5/3"'):
+        (workdir / "spolia.toml").write_text(f"[dock]\n{bad}\n")
+        for argv in (("status",), ("dock", "run", "--dry-run")):
+            res = run(*argv, "--json")
+            assert res.exit_code == int(Exit.CONFIG), (bad, argv, res.stdout)
+            violations = res.json["error"]["details"]["violations"]
+            assert violations, res.stdout
+            assert any("shard" in str(v) for v in violations), violations
+
+    # A usable partition is still accepted.
+    (workdir / "spolia.toml").write_text('[dock]\nshard = "0/64"\n')
+    assert run("status", "--json").exit_code == 0
