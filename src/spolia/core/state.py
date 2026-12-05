@@ -112,6 +112,49 @@ def _library_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
     return st
 
 
+def _prepare_status(wd: Workdir, cfg: SpoliaConfig, library: StageStatus) -> StageStatus:
+    """Readiness of ``library prepare``: how many ligand PDBQTs are cached.
+
+    Reports ``partial`` with the exact shortfall so an agent can tell a genuine
+    gap from a handful of molecules Meeko could not parameterize.
+    """
+    from spolia.chem.manifest import read_manifest
+    from spolia.chem.preparer import prep_params
+    from spolia.core.hashing import ligand_key
+    from spolia.core.provenance import key_tool_versions
+
+    st = StageStatus(name="library-prepare")
+    name = cfg.library_import.name
+    manifest_path = wd.library_manifest(name)
+    if library.state is StageState.MISSING or not manifest_path.is_file():
+        return st
+
+    params = prep_params(cfg.library_prepare)
+    tool_versions = key_tool_versions(ignore=cfg.project.ignore_tool_versions)
+    expected = present = 0
+    for entry in read_manifest(manifest_path):
+        expected += 1
+        lk = ligand_key(
+            inchikey=entry.fragment_id,
+            prep_params=params,
+            tool_versions=tool_versions,
+        )
+        if wd.ligand_pdbqt(lk).is_file():
+            present += 1
+
+    st.detail = {"library": name, "present": present, "expected": expected}
+    if expected == 0:
+        return st
+    if present == 0:
+        st.state = StageState.MISSING
+    elif present < expected:
+        st.state = StageState.PARTIAL
+        st.reason = f"{expected - present} of {expected} ligand(s) not yet prepared"
+    else:
+        st.state = StageState.READY
+    return st
+
+
 def collect(
     wd: Workdir,
     cfg: SpoliaConfig,
@@ -123,6 +166,7 @@ def collect(
         s["name"]: StageStatus(name=s["name"]) for s in STAGES
     }
     stages["library-import"] = _library_status(wd, cfg)
+    stages["library-prepare"] = _prepare_status(wd, cfg, stages["library-import"])
 
     # Receptor readiness is a file question until M2 lands the real prep.
     rec = stages["receptor-prepare"]

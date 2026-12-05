@@ -244,3 +244,96 @@ def test_manifest_round_trip(tmp_path: Path) -> None:
     assert back[0].smiles == "CCO"
     assert back[0].heavy_atoms == 3
     assert manifest.count_manifest(path) == 1
+
+
+# --- conformers and pdbqt --------------------------------------------------
+
+PREPARABLE = [
+    "c1ccc2[nH]ccc2c1",
+    "Cc1ccc(N)cc1",
+    "CNCc1ccccc1",
+    "c1ccncc1C(N)=O",
+    "OB(O)c1ccccc1",
+    "C1CC1S(=O)(=O)N",
+    "Fc1ccc(cc1)C#N",
+    "O=C(O)c1ccc(Cl)cc1",
+    "CC1=NOC(C)=C1Br",
+]
+
+
+@pytest.mark.parametrize("smiles", PREPARABLE)
+def test_fragments_embed_and_write_pdbqt(smiles: str) -> None:
+    from spolia.chem.conformers import embed
+    from spolia.chem.pdbqt import to_pdbqt
+
+    std = standardize(smiles)
+    assert std is not None
+    mol = embed(std.mol, inchikey=std.inchikey)
+    assert mol.GetConformer().Is3D()
+    text = to_pdbqt(mol)
+    assert text.startswith("REMARK") or "ROOT" in text
+    assert "TORSDOF" in text
+
+
+def test_pdbqt_generation_is_byte_deterministic() -> None:
+    """Same input, same seed, identical bytes -- the reproducibility claim."""
+    from spolia.chem.conformers import embed
+    from spolia.chem.pdbqt import to_pdbqt
+
+    std = standardize("CNCc1ccccc1")
+    assert std is not None
+    first = to_pdbqt(embed(std.mol, inchikey=std.inchikey))
+    second = to_pdbqt(embed(std.mol, inchikey=std.inchikey))
+    assert first == second
+
+
+def test_embedding_seed_is_derived_from_content_not_order() -> None:
+    """Resharding or reordering a library must not change any geometry."""
+    from spolia.core.hashing import derive_seed
+
+    a = derive_seed("etkdg.v1", "SIKJAQJRHWYJAI-UHFFFAOYSA-N", 3)
+    b = derive_seed("etkdg.v1", "SIKJAQJRHWYJAI-UHFFFAOYSA-N", 3)
+    c = derive_seed("etkdg.v1", "RZXMPPFPUUCRFN-UHFFFAOYSA-N", 3)
+    assert a == b != c
+
+
+@pytest.mark.parametrize("n", range(200))
+def test_derived_seeds_fit_a_signed_32_bit_int(n: int) -> None:
+    """RDKit's randomSeed and Vina's seed are both signed ints."""
+    from spolia.core.hashing import derive_seed
+
+    assert 0 <= derive_seed("probe", n) < 2**31
+
+
+def test_torsion_count_reads_torsdof() -> None:
+    from spolia.chem.pdbqt import count_torsions
+
+    assert count_torsions("ROOT\nATOM\nENDROOT\nTORSDOF 4\n") == 4
+
+
+def test_unparseable_smiles_fails_the_worker_not_the_pool() -> None:
+    from spolia.chem.preparer import Task, prepare_one
+
+    task = Task(
+        fragment_id="BAD",
+        smiles="not_a_smiles",
+        ligand_key="blake2b:00",
+        out_path="/tmp/should-not-be-written.pdbqt",
+        embed_params={},
+        pdbqt_params={},
+    )
+    result = prepare_one(task)
+    assert hasattr(result, "error")
+    assert result.stage == "standardize"
+    assert not Path("/tmp/should-not-be-written.pdbqt").exists()
+
+
+@pytest.mark.parametrize(
+    "jobs,n_tasks,expected", [(128, 3, 3), (4, 100, 4), (0, 10, 1), (8, 0, 0)]
+)
+def test_effective_workers_never_exceeds_the_work(
+    jobs: int, n_tasks: int, expected: int
+) -> None:
+    from spolia.chem.preparer import effective_workers
+
+    assert effective_workers(jobs, n_tasks) == expected

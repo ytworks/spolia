@@ -163,3 +163,91 @@ def test_import_json_stays_parseable_with_progress_on_stderr(
     json.loads(res.stdout)
     assert res.stdout.count("\n") == 1
     assert "importing" in res.stderr
+
+
+# --- library prepare -------------------------------------------------------
+
+
+def test_prepare_before_import_is_a_precondition_error(workdir: Path) -> None:
+    res = run("library", "prepare", "--json")
+    assert res.exit_code == int(Exit.PRECONDITION)
+    err = res.json["error"]
+    assert err["code"] == "STAGE_NOT_READY"
+    assert "spolia library import" in err["hint"]
+
+
+def test_prepare_writes_pdbqt_then_no_ops(workdir: Path, fixtures: Path) -> None:
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+
+    first = run("library", "prepare", "--json")
+    assert first.exit_code == 0
+    assert first.json["status"] == "ok"
+    assert first.json["result"]["prepared"] == 3
+    assert first.json["counts"]["done"] == 3
+    pdbqts = list((workdir / "cache" / "ligands").rglob("*.pdbqt"))
+    assert len(pdbqts) == 3
+    assert "TORSDOF" in pdbqts[0].read_text()
+
+    second = run("library", "prepare", "--json")
+    assert second.json["status"] == "noop"
+    assert second.json["cache"]["hit"] is True
+    assert second.json["counts"]["cached"] == 3
+    assert second.json["counts"]["done"] == 0
+
+
+def test_changing_a_prep_param_invalidates_the_ligand_cache(
+    workdir: Path, fixtures: Path
+) -> None:
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    run("library", "prepare", "--json")
+    changed = run("library", "prepare", "--forcefield", "uff", "--json")
+    assert changed.json["status"] == "ok"
+    assert changed.json["counts"]["done"] == 3
+    # Both parameterizations coexist; the old files are not destroyed.
+    assert len(list((workdir / "cache" / "ligands").rglob("*.pdbqt"))) == 6
+
+
+def test_prepare_dry_run_writes_nothing(workdir: Path, fixtures: Path) -> None:
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    before = sorted(str(p) for p in workdir.rglob("*"))
+    res = run("library", "prepare", "--dry-run", "--json")
+    assert res.json["result"]["dry_run"] is True
+    assert res.json["result"]["plan"][0]["items"] == 3
+    assert sorted(str(p) for p in workdir.rglob("*")) == before
+
+
+def test_status_reports_prepare_progress(workdir: Path, fixtures: Path) -> None:
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    before = run("status", "--json").json["result"]["stages"]["library-prepare"]
+    assert before["state"] == "missing"
+    assert before["expected"] == 3
+
+    run("library", "prepare", "--json")
+    after = run("status", "--json").json["result"]["stages"]["library-prepare"]
+    assert after["state"] == "ready"
+    assert (after["present"], after["expected"]) == (3, 3)
+
+
+def test_status_reports_partial_preparation(workdir: Path, fixtures: Path) -> None:
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    run("library", "prepare", "--json")
+    victim = next((workdir / "cache" / "ligands").rglob("*.pdbqt"))
+    victim.unlink()
+    stage = run("status", "--json").json["result"]["stages"]["library-prepare"]
+    assert stage["state"] == "partial"
+    assert (stage["present"], stage["expected"]) == (2, 3)
+    assert "1 of 3" in stage["reason"]
+
+
+def test_prepare_blocked_on_box_shows_up_in_blocked(
+    workdir: Path, fixtures: Path
+) -> None:
+    """After prepare, the only remaining blocker is the human-supplied box."""
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    run("library", "prepare", "--json")
+    result = run("status", "--json").json["result"]
+    reasons = {b["stage"]: b["reason"] for b in result["blocked"]}
+    assert reasons["receptor-prepare"] == "box_not_provided"
+    hint = next(b["hint"] for b in result["blocked"] if b["stage"] == "receptor-prepare")
+    assert "Ask the human" in hint
+    assert "Do not infer" in hint

@@ -335,6 +335,88 @@ def library_import(
     )
 
 
+@library_app.command("prepare")
+def library_prepare(
+    library: str = typer.Option(
+        None, "--library", "--name", help="Library name within the workdir."
+    ),
+    num_confs: int = typer.Option(
+        None, "--num-confs", help="Conformers per ligand; Vina samples torsions itself."
+    ),
+    etkdg_version: int = typer.Option(
+        None,
+        "--etkdg-version",
+        click_type=click.Choice(["1", "2", "3"]),
+        help="ETKDG variant.",
+    ),
+    embed_max_iters: int = typer.Option(
+        None, "--embed-max-iters", help="Max ETKDG iterations."
+    ),
+    prune_rms: float = typer.Option(
+        None, "--prune-rms", help="RMS pruning threshold (only with --num-confs > 1)."
+    ),
+    forcefield: str = typer.Option(
+        None,
+        "--forcefield",
+        click_type=click.Choice(["mmff94", "mmff94s", "uff", "none"]),
+        help="Minimization force field.",
+    ),
+    ff_max_iters: int = typer.Option(
+        None, "--ff-max-iters", help="Max minimization iterations."
+    ),
+    add_hydrogens: bool = typer.Option(
+        None,
+        "--add-hydrogens/--no-add-hydrogens",
+        help="Add explicit hydrogens before embedding.",
+    ),
+    rigid_macrocycles: bool = typer.Option(
+        None,
+        "--rigid-macrocycles/--no-rigid-macrocycles",
+        help="Keep macrocycles rigid (Meeko).",
+    ),
+    merge_nonpolar_hydrogens: bool = typer.Option(
+        None,
+        "--merge-nonpolar-hydrogens/--no-merge-nonpolar-hydrogens",
+        help="Merge non-polar hydrogens into their parent atom (Meeko).",
+    ),
+    timeout_per_ligand: float = typer.Option(
+        None, "--timeout-per-ligand", help="Per-ligand wall clock in seconds."
+    ),
+    on_error: str = typer.Option(
+        None,
+        "--on-error",
+        click_type=click.Choice(["skip", "fail"]),
+        help="Skip a failing ligand or abort.",
+    ),
+    max_failure_rate: float = typer.Option(
+        None, "--max-failure-rate", help="Exit 10 above this failure fraction."
+    ),
+) -> None:
+    """Generate 3D conformers and PDBQT files for an imported library."""
+    from spolia.cli.library_cmd import prepare_body
+
+    run_command(
+        click.get_current_context(),
+        "library prepare",
+        prepare_body,
+        flag_map={
+            "library": "library_prepare.name",
+            "num_confs": "library_prepare.num_confs",
+            "etkdg_version": "library_prepare.etkdg_version",
+            "embed_max_iters": "library_prepare.embed_max_iters",
+            "prune_rms": "library_prepare.prune_rms",
+            "forcefield": "library_prepare.forcefield",
+            "ff_max_iters": "library_prepare.ff_max_iters",
+            "add_hydrogens": "library_prepare.add_hydrogens",
+            "rigid_macrocycles": "library_prepare.rigid_macrocycles",
+            "merge_nonpolar_hydrogens": "library_prepare.merge_nonpolar_hydrogens",
+            "timeout_per_ligand": "library_prepare.timeout_per_ligand",
+            "on_error": "library_prepare.on_error",
+            "max_failure_rate": "library_prepare.max_failure_rate",
+        },
+    )
+
+
 @library_app.command("ls")
 def library_ls() -> None:
     """List libraries imported into this workdir."""

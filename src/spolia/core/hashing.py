@@ -217,11 +217,15 @@ def select_key(
     )
 
 
-def derive_seed(*parts: Any, bits: int = 32) -> int:
+def derive_seed(*parts: Any, bits: int = 31) -> int:
     """Derive a reproducible seed from content.
 
     Content-derived rather than index-derived so partial re-runs, resharding and
     library reordering all reproduce exactly.
+
+    Defaults to 31 bits because both RDKit's ``randomSeed`` and Vina's ``seed``
+    take a *signed* 32-bit int: a 32-bit value overflows for roughly half of all
+    inputs, which fails non-deterministically from the caller's point of view.
     """
     raw = canonical_json(list(parts)).encode("utf-8")
     h = hashlib.blake2b(raw, digest_size=8).digest()

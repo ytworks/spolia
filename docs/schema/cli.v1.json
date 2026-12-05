@@ -1533,6 +1533,359 @@
       "summary": "List libraries imported into this workdir."
     },
     {
+      "command": "spolia library prepare",
+      "idempotent": true,
+      "long_running": true,
+      "options": [
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Add explicit hydrogens before embedding.",
+          "name": "--add-hydrogens",
+          "negation": [
+            "--no-add-hydrogens"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Max ETKDG iterations.",
+          "name": "--embed-max-iters",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "1",
+            "2",
+            "3"
+          ],
+          "help": "ETKDG variant.",
+          "name": "--etkdg-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Max minimization iterations.",
+          "name": "--ff-max-iters",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "mmff94",
+            "mmff94s",
+            "uff",
+            "none"
+          ],
+          "help": "Minimization force field.",
+          "name": "--forcefield",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "--name"
+          ],
+          "default": null,
+          "help": "Library name within the workdir.",
+          "name": "--library",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Exit 10 above this failure fraction.",
+          "name": "--max-failure-rate",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Merge non-polar hydrogens into their parent atom (Meeko).",
+          "name": "--merge-nonpolar-hydrogens",
+          "negation": [
+            "--no-merge-nonpolar-hydrogens"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Conformers per ligand; Vina samples torsions itself.",
+          "name": "--num-confs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "skip",
+            "fail"
+          ],
+          "help": "Skip a failing ligand or abort.",
+          "name": "--on-error",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "RMS pruning threshold (only with --num-confs > 1).",
+          "name": "--prune-rms",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Keep macrocycles rigid (Meeko).",
+          "name": "--rigid-macrocycles",
+          "negation": [
+            "--no-rigid-macrocycles"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Per-ligand wall clock in seconds.",
+          "name": "--timeout-per-ligand",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "library",
+        "prepare"
+      ],
+      "provides": [
+        "ligands_prepared"
+      ],
+      "requires": [
+        "library_imported"
+      ],
+      "stage": "library-prepare",
+      "summary": "Generate 3D conformers and PDBQT files for an imported library."
+    },
+    {
       "command": "spolia schema",
       "idempotent": true,
       "long_running": false,

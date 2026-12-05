@@ -242,6 +242,46 @@ List libraries imported into this workdir.
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
+### `spolia library prepare`
+
+Generate 3D conformers and PDBQT files for an imported library.
+
+Requires: `library_imported`
+
+Long running: background it and poll with `spolia dock status --json`.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--add-hydrogens` | boolean |  | yes | Add explicit hydrogens before embedding. |
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--embed-max-iters` | integer |  | yes | Max ETKDG iterations. |
+| `--etkdg-version` | string (1/2/3) |  | yes | ETKDG variant. |
+| `--ff-max-iters` | integer |  | yes | Max minimization iterations. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--forcefield` | string (mmff94/mmff94s/uff/none) |  | yes | Minimization force field. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--library` | string |  |  | Library name within the workdir. |
+| `--max-failure-rate` | number |  |  | Exit 10 above this failure fraction. |
+| `--merge-nonpolar-hydrogens` | boolean |  | yes | Merge non-polar hydrogens into their parent atom (Meeko). |
+| `--num-confs` | integer |  | yes | Conformers per ligand; Vina samples torsions itself. |
+| `--on-error` | string (skip/fail) |  |  | Skip a failing ligand or abort. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--prune-rms` | number |  | yes | RMS pruning threshold (only with --num-confs > 1). |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--rigid-macrocycles` | boolean |  | yes | Keep macrocycles rigid (Meeko). |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  | yes | Base random seed (default 42). |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--timeout-per-ligand` | number |  |  | Per-ligand wall clock in seconds. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
 ### `spolia schema`
 
 Dump the machine-readable capability description of this CLI.

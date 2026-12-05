@@ -6,6 +6,7 @@ from typing import Any
 
 from spolia.cli.common import Ctx
 from spolia.core.envelope import CacheInfo, Counts, Envelope, Status
+from spolia.core.hashing import digest
 
 
 def import_body(ctx: Ctx) -> Envelope:
@@ -160,3 +161,175 @@ def ls_body(ctx: Ctx) -> Envelope:
             ),
         )
     return env
+
+
+def prepare_body(ctx: Ctx) -> Envelope:
+    from spolia.chem import manifest
+    from spolia.chem.preparer import (
+        build_tasks,
+        effective_workers,
+        prep_params,
+        run_pool,
+    )
+    from spolia.core.errors import LibraryNotPrepared, PartialFailure, StageNotReady
+    from spolia.core.parallel import resolve_jobs
+    from spolia.core.provenance import key_tool_versions
+
+    cfg = ctx.config.library_prepare
+    name = cfg.name if cfg.name != "default" else ctx.config.library_import.name
+    env = ctx.envelope()
+
+    manifest_path = ctx.workdir.library_manifest(name)
+    if not manifest_path.is_file():
+        raise StageNotReady(
+            f"Library {name!r} has not been imported into {ctx.workdir.root}.",
+            details={
+                "library": name,
+                "expected": str(manifest_path),
+                "required_command": f"spolia library import --name {name} --json",
+            },
+            hint=(
+                f"Run: spolia library import --input <file.sdf> --name {name} "
+                f"--json  (list what exists with: spolia library ls --json)"
+            ),
+        )
+
+    entries = list(manifest.read_manifest(manifest_path))
+    if not entries:
+        raise LibraryNotPrepared(
+            f"Library {name!r} has an empty manifest.",
+            details={"library": name, "manifest": str(manifest_path)},
+        )
+
+    tool_versions = key_tool_versions(ignore=ctx.config.project.ignore_tool_versions)
+    todo, cached = build_tasks(
+        entries,
+        cfg,
+        path_for=ctx.workdir.ligand_pdbqt,
+        tool_versions=tool_versions,
+        force=ctx.force,
+    )
+    jobs = resolve_jobs(ctx.config.project.jobs)
+
+    env.cache = CacheInfo(
+        stage="library-prepare",
+        key=digest(
+            "prep.v1",
+            prep_params(cfg),
+            tool_versions,
+            sorted(e.fragment_id for e in entries),
+        ),
+        hit=not todo,
+        inputs={"manifest": str(manifest_path)},
+    )
+
+    if ctx.dry_run:
+        env.result = {
+            "dry_run": True,
+            "library": name,
+            "plan": [
+                {
+                    "stage": "library-prepare",
+                    "action": "cached" if not todo else "run",
+                    "items": len(todo),
+                    "cached": len(cached),
+                    "jobs": effective_workers(jobs, len(todo)),
+                }
+            ],
+            "writes_planned": [str(ctx.workdir.ligand_cache)],
+        }
+        return env
+
+    if not todo:
+        env.status = Status.NOOP
+        env.counts = Counts(total=len(entries), cached=len(cached))
+        env.result = {
+            "library": name,
+            "prepared": len(cached),
+            "pdbqt_dir": str(ctx.workdir.ligand_cache),
+        }
+        _suggest_dock(env, name, len(cached))
+        return env
+
+    ctx.workdir.ensure()
+    workers = effective_workers(jobs, len(todo))
+    ctx.log(
+        f"preparing {len(todo)} ligand(s) on {workers} worker(s) "
+        f"({len(cached)} already cached)",
+        level=0,
+    )
+
+    prepared: list[object] = []
+    failures: list[object] = []
+
+    def progress(done: int, total: int) -> None:
+        if done == total or done % max(1, total // 10) == 0:
+            ctx.log(f"  prepared {done}/{total}", level=0)
+
+    for result in run_pool(
+        todo,
+        jobs=jobs,
+        timeout_per_ligand=cfg.timeout_per_ligand,
+        on_progress=progress,
+    ):
+        if hasattr(result, "error"):
+            failures.append(result)
+        else:
+            prepared.append(result)
+
+    total_ok = len(prepared) + len(cached)
+    env.counts = Counts(
+        total=len(entries),
+        done=len(prepared),
+        cached=len(cached),
+        failed=len(failures),
+    )
+    env.result = {
+        "library": name,
+        "prepared": total_ok,
+        "newly_prepared": len(prepared),
+        "failed": len(failures),
+        "pdbqt_dir": str(ctx.workdir.ligand_cache),
+        "failures": [
+            {"fragment_id": f.fragment_id, "stage": f.stage, "error": f.error}
+            for f in failures[:20]
+        ],
+    }
+    env.add_artifact("pdbqt_dir", str(ctx.workdir.ligand_cache))
+
+    if failures:
+        rate = len(failures) / len(todo)
+        env.warn(
+            "LIGAND_PREP_FAILED",
+            f"{len(failures)} of {len(todo)} ligand(s) could not be prepared.",
+            (
+                "result.failures lists the stage and reason for the first 20. "
+                "Re-running skips everything already cached, so retry with "
+                "`spolia library prepare --json` after addressing them."
+            ),
+            count=len(failures),
+        )
+        if cfg.on_error == "fail" or rate > cfg.max_failure_rate:
+            raise PartialFailure(
+                f"{len(failures)} of {len(todo)} ligand(s) failed "
+                f"({rate:.0%} > {cfg.max_failure_rate:.0%}).",
+                details={
+                    "failed": len(failures),
+                    "attempted": len(todo),
+                    "rate": round(rate, 4),
+                    "max_failure_rate": cfg.max_failure_rate,
+                    "examples": env.result["failures"][:5],
+                },
+            )
+
+    _suggest_dock(env, name, total_ok)
+    return env
+
+
+def _suggest_dock(env: Envelope, name: str, prepared: int) -> None:
+    env.suggest(
+        "spolia receptor prepare --pdb <receptor.pdb> --center-x <X> "
+        "--center-y <Y> --center-z <Z> --size-x <A> --size-y <B> --size-z <C> --json",
+        f"{prepared} ligand(s) are ready; docking needs a prepared receptor. "
+        f"Ask the human for the box if you do not have it.",
+    )
