@@ -74,7 +74,11 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+# "." is needed as well as "src": several tests import helpers as
+# ``tests.cli_harness``, which only resolves when the repo root is on the path.
+# Without it the suite passes under ``python -m pytest`` (which adds the cwd)
+# and fails under the ``pytest`` entry point, which does not.
+pythonpath = [".", "src"]
 markers = [
   "chem: needs rdkit/meeko",
   "vina: needs the vina backend and real docking",
