@@ -28,6 +28,17 @@ repeat
 `spolia status` is read-only, never takes the workdir lock, and works even
 while another process is mid-dock.
 
+Two properties of that loop are tested, so you can rely on them:
+
+- a command in `next_commands` either succeeds or exits 7 (NO_RESULTS),
+  meaning it did the work and found nothing. Exit 7 is where you change the
+  parameters its `hint` names -- no other exit code comes from following the
+  advice;
+- the loop terminates. When `next_commands` is empty, every stage that is not
+  `ready` appears in `blocked[]` with a `reason` and a `hint` naming a command
+  or a question for a human. `status` never asks for the same command twice
+  with nothing having changed.
+
 ## 3. Exit codes
 
 | Code | Name | What to do |

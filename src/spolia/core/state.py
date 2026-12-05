@@ -224,93 +224,171 @@ def _resolved_receptor(wd: Workdir, cfg: SpoliaConfig) -> dict[str, Any] | None:
     return prepared[0] if len(prepared) == 1 else None
 
 
-def _dock_status(
-    wd: Workdir, cfg: SpoliaConfig, prepare: StageStatus, receptor: StageStatus
-) -> StageStatus:
-    """Readiness of ``dock run``, read from the pose database.
+@dataclass
+class _Facts:
+    """What the later stages would see, computed once from the real helpers.
 
-    Without this the stage stayed ``missing`` on a workdir holding every pose
-    it needs, so ``next_commands[0]`` kept saying ``dock run`` -- which was a
-    full cache hit -- and the documented status loop never advanced.
+    Every round of review on this module came from the same mistake: status
+    re-derived, in its own approximate way, a decision some command already
+    makes, and the two drifted. So the facts come from the helpers the
+    commands themselves use -- ``plan_docks`` for which docks a run implies,
+    ``DockState.satisfies`` for whether a cached dock answers the current
+    --store-poses, ``shortlist_identity`` for whether selection has anything
+    to work with -- and the stage statuses below only interpret them.
     """
-    st = StageStatus(name="dock")
-    if prepare.state is StageState.MISSING or receptor.state is StageState.MISSING:
-        return st
-    meta = _resolved_receptor(wd, cfg)
-    if meta is None:
-        st.reason = "receptor_ambiguous"
-        return st
+
+    receptor: dict[str, Any] | None = None
+    #: Every dock the configuration implies, before --shard/--max-fragments.
+    full_plan: Any = None
+    #: The docks this invocation would actually execute.
+    plan: Any = None
+    #: dock_key -> DockState, over ``plan``.
+    dock_states: dict[str, Any] = field(default_factory=dict)
+    #: Poses selection could load, counted the way selection counts them.
+    selectable_poses: int = 0
+    #: ``shortlist_identity`` over the whole library, or None when selection
+    #: has no poses in scope. This *is* select run's own precondition.
+    selection: Any = None
+    #: The select key the current configuration implies.
+    select_key: str | None = None
+
+    @property
+    def receptor_keys(self) -> tuple[str, str]:
+        meta = self.receptor or {}
+        return str(meta.get("receptor_key")), str(meta.get("box_key"))
+
+    @property
+    def shard_is_empty(self) -> bool:
+        return bool(self.full_plan and self.full_plan.docks and not self.plan.docks)
+
+    @property
+    def docks_satisfied(self) -> int:
+        return sum(1 for state in self.dock_states.values() if state.satisfied)
+
+
+def gather(wd: Workdir, cfg: SpoliaConfig) -> _Facts:
+    """Read the workdir once, through the commands' own helpers."""
+    facts = _Facts()
+    facts.receptor = _resolved_receptor(wd, cfg)
+    if facts.receptor is None:
+        return facts
 
     from spolia.core import db
     from spolia.docking.plan import plan_docks
 
-    rk, bk = str(meta.get("receptor_key")), str(meta.get("box_key"))
+    rk, bk = facts.receptor_keys
     try:
-        full_plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk)
-        plan = full_plan.limited(
-            shard=cfg.dock.shard, max_fragments=cfg.dock.max_fragments
-        )
+        facts.full_plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk)
     except Exception:
-        # status must never fail: an unreadable manifest is the library
-        # stage's problem to report, not this one's.
-        return st
-
-    # ``selectable`` is counted over the *whole* library, not this shard:
-    # selection ignores --shard, so whether it can run is a different
-    # question from whether this shard is finished.
-    counts: dict[str, Any] = {}
-    selectable = 0
-    if wd.db.is_file():
-        con = db.connect(wd.db, read_only=True)
-        try:
-            counts = db.dock_pose_counts(
-                con, receptor_key=rk, box_key=bk, dock_keys=plan.dock_keys
-            )
-            selectable = sum(
-                state.poses
-                for state in db.dock_pose_counts(
-                    con, receptor_key=rk, box_key=bk, dock_keys=full_plan.dock_keys
-                ).values()
-            )
-        finally:
-            con.close()
-
-    # Before the database: an empty shard has nothing to dock and therefore
-    # never creates one, so requiring a database first left a new workdir
-    # being told to run the same empty shard for ever.
-    if full_plan.docks and not plan.docks:
-        st.state = StageState.READY
-        st.reason = "no ligand falls in this shard"
-        st.detail = {
-            "library": plan.library,
-            "receptor_key": rk,
-            "box_key": bk,
-            "expected": 0,
-            "docked": 0,
-            "poses": 0,
-            "poses_selectable": selectable,
-        }
-        return st
+        # status never fails: an unreadable manifest is the library stage's
+        # problem to report, not this one's.
+        return facts
+    facts.plan = facts.full_plan.limited(
+        shard=cfg.dock.shard, max_fragments=cfg.dock.max_fragments
+    )
 
     if not wd.db.is_file():
+        return facts
+
+    from spolia.select.keys import select_key_for, shortlist_identity
+
+    try:
+        con = db.connect(wd.db, read_only=True)
+    except Exception:
+        return facts
+    try:
+        states = db.dock_pose_counts(
+            con, receptor_key=rk, box_key=bk, dock_keys=facts.plan.dock_keys
+        )
+        facts.dock_states = {
+            key: _Satisfaction(state, cfg.dock.store_poses)
+            for key, state in states.items()
+        }
+        facts.selectable_poses = db.count_poses(
+            con, receptor_key=rk, box_key=bk, dock_keys=facts.full_plan.dock_keys
+        )
+        try:
+            facts.selection = shortlist_identity(
+                cfg, wd, receptor_key=rk, box_key=bk, con=con
+            )
+        except Exception:
+            facts.selection = None
+    finally:
+        con.close()
+
+    if facts.selection is not None:
+        digest_of_file = None
+        if cfg.select.subpockets == "file" and cfg.select.subpockets_file:
+            if not Path(cfg.select.subpockets_file).is_file():
+                return facts
+            from spolia.core.hashing import file_digest
+
+            digest_of_file = file_digest(Path(cfg.select.subpockets_file))
+        facts.select_key = select_key_for(
+            cfg, shortlist_key=facts.selection[0], subpockets_digest=digest_of_file
+        )
+    return facts
+
+
+@dataclass(frozen=True, slots=True)
+class _Satisfaction:
+    """A stored dock, and whether it answers the current request."""
+
+    state: Any
+    store_poses: str
+
+    @property
+    def satisfied(self) -> bool:
+        return bool(self.state.satisfies(self.store_poses))
+
+    @property
+    def poses(self) -> int:
+        return int(self.state.poses)
+
+    @property
+    def status(self) -> str:
+        return str(self.state.status)
+
+
+def _dock_status(
+    cfg: SpoliaConfig, facts: _Facts, prepare: StageStatus, receptor: StageStatus
+) -> StageStatus:
+    """Readiness of ``dock run``: does this invocation have work left?
+
+    The question is deliberately narrow -- it is about the docks this
+    invocation would execute, which --shard and --max-fragments bound. Whether
+    *selection* can run is a different question, answered by the select stage
+    from selection's own precondition.
+    """
+    st = StageStatus(name="dock")
+    if prepare.state is StageState.MISSING or receptor.state is StageState.MISSING:
+        return st
+    if facts.receptor is None:
+        st.reason = "receptor_ambiguous"
+        return st
+    if facts.plan is None:
         return st
 
-    expected = len(plan.docks)
-    # The same predicate dock run uses, so status cannot say "ready" about a
-    # stage that would immediately recompute.
-    done = sum(1 for state in counts.values() if state.satisfies(cfg.dock.store_poses))
+    rk, bk = facts.receptor_keys
+    expected = len(facts.plan.docks)
+    done = facts.docks_satisfied
     st.detail = {
-        "library": plan.library,
+        "library": facts.plan.library,
         "receptor_key": rk,
         "box_key": bk,
         "expected": expected,
         "docked": done,
-        "poses": sum(state.poses for state in counts.values()),
-        "poses_selectable": selectable,
+        "poses": sum(sat.poses for sat in facts.dock_states.values()),
+        "poses_selectable": facts.selectable_poses,
     }
-    if expected == 0:
+
+    # An empty shard has nothing to dock and so never writes a database:
+    # requiring one first left a fresh workdir being told to run it for ever.
+    if facts.shard_is_empty:
+        st.state = StageState.READY
+        st.reason = "no ligand falls in this shard"
         return st
-    if done == 0:
+    if expected == 0 or done == 0:
         return st
     if done < expected:
         st.state = StageState.PARTIAL
@@ -342,70 +420,31 @@ def _subpockets_status(
     return st
 
 
-def _current_select_key(wd: Workdir, cfg: SpoliaConfig) -> str | None:
-    """The selection key this configuration implies, or None if unknowable."""
-    if not wd.db.is_file():
-        return None
-    meta = _resolved_receptor(wd, cfg)
-    if meta is None:
-        return None
-    from spolia.core import db
-    from spolia.select.keys import select_key_for, shortlist_identity
-
-    try:
-        con = db.connect(wd.db, read_only=True)
-        try:
-            identity = shortlist_identity(
-                cfg,
-                wd,
-                receptor_key=str(meta.get("receptor_key")),
-                box_key=str(meta.get("box_key")),
-                con=con,
-            )
-        finally:
-            con.close()
-    except Exception:
-        return None
-    if identity is None:
-        return None
-    digest_of_file = None
-    if cfg.select.subpockets == "file" and cfg.select.subpockets_file:
-        from pathlib import Path as _Path
-
-        from spolia.core.hashing import file_digest
-
-        path = _Path(cfg.select.subpockets_file)
-        if not path.is_file():
-            return None
-        digest_of_file = file_digest(path)
-    return select_key_for(
-        cfg, shortlist_key=identity[0], subpockets_digest=digest_of_file
-    )
-
-
-def _select_status(wd: Workdir, cfg: SpoliaConfig, dock: StageStatus) -> StageStatus:
+def _select_status(cfg: SpoliaConfig, facts: _Facts, wd: Workdir) -> StageStatus:
     """Readiness of ``select run`` for the *current* configuration.
 
-    Reporting ready because some selection exists meant a changed set size
-    read as done while the real ``select run`` was a cache miss, and
-    next_commands came back empty with work still to do.
+    ``facts.selection`` is select run's own precondition, so this cannot say
+    a selection is possible where the command would refuse, nor call a stored
+    selection current when the key has moved.
     """
     st = StageStatus(name="select")
     root = wd.root / "results" / "select"
     found = sorted(root.glob("*/sets.json")) if root.is_dir() else []
-    st.detail = {"selections": len(found)}
-    key = _current_select_key(wd, cfg)
-    if key is None:
+    st.detail = {"selections": len(found), "poses_selectable": facts.selectable_poses}
+
+    if facts.selection is None:
+        # Nothing to select from. Which is a precondition, not staleness.
+        st.reason = "no_poses_in_scope"
+        return st
+    if facts.select_key is None:
         if found:
             st.state = StageState.STALE
             st.reason = "the current configuration's selection key is unknown"
         return st
-    st.key = key
-    wanted = wd.select_dir(key) / "sets.json"
-    if wanted.is_file():
+
+    st.key = facts.select_key
+    if (wd.select_dir(facts.select_key) / "sets.json").is_file():
         st.state = StageState.READY
-        if dock.state is StageState.PARTIAL:
-            st.reason = "docking is incomplete, so the shortlist may change"
         return st
     if found:
         st.state = StageState.STALE
@@ -486,6 +525,30 @@ def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> Stage
     return st
 
 
+def _no_poses_hint(cfg: SpoliaConfig, facts: _Facts, cmd: str) -> str:
+    """Why nothing is selectable, and what to do about that exact cause."""
+    if facts.shard_is_empty:
+        return (
+            "This shard holds no ligands, so it produced no poses. Dock the "
+            "other shards -- spolia dock run --shard I/N --json for each I -- "
+            f"or drop --shard, then: {cmd}"
+        )
+    if cfg.dock.store_poses == "none" and facts.docks_satisfied:
+        return (
+            "Docking completed with --store-poses none, so no poses were "
+            "kept and there is nothing to select from. Re-run storing them: "
+            f"spolia dock run --store-poses all --json, then: {cmd}"
+        )
+    if facts.dock_states and not facts.selectable_poses:
+        return (
+            "The cached docks for this library hold no usable poses -- a "
+            "re-dock that failed leaves its old rows behind, and selection "
+            "does not read them. Re-run: spolia dock run --json, then: "
+            f"{cmd}"
+        )
+    return f"Run: spolia dock run --json, then: {cmd}"
+
+
 def collect(
     wd: Workdir,
     cfg: SpoliaConfig,
@@ -500,11 +563,12 @@ def collect(
     stages["library-prepare"] = _prepare_status(wd, cfg, stages["library-import"])
 
     stages["receptor-prepare"] = _receptor_status(wd, cfg)
+    facts = gather(wd, cfg)
     stages["dock"] = _dock_status(
-        wd, cfg, stages["library-prepare"], stages["receptor-prepare"]
+        cfg, facts, stages["library-prepare"], stages["receptor-prepare"]
     )
     stages["subpockets"] = _subpockets_status(wd, cfg, stages["receptor-prepare"])
-    stages["select"] = _select_status(wd, cfg, stages["dock"])
+    stages["select"] = _select_status(cfg, facts, wd)
     stages["report"] = _report_status(wd, cfg, stages["select"])
 
     lock = read_lock(wd)
@@ -514,10 +578,11 @@ def collect(
         if stages[s["name"]].state is StageState.READY
         for token in s["provides"]
     }
-    # A shard with no ligands in it is finished, but it has not produced any
-    # poses: claiming poses_cached from that sent the loop to `select run`,
-    # which failed with POSES_NOT_CACHED and was then suggested again.
-    if not stages["dock"].detail.get("poses_selectable"):
+    # ``poses_cached`` means selection can load poses, which is not the same
+    # as the dock stage having finished what it was asked: an empty shard is
+    # finished and has none, and a failed re-dock leaves rows selection will
+    # not read. The authority is selection's own precondition.
+    if facts.selection is None:
         provided.discard("poses_cached")
 
     next_commands: list[dict[str, str]] = []
@@ -529,18 +594,14 @@ def collect(
         unmet = [r for r in s["requires"] if r not in provided]
         cmd = f"spolia {s['command']} --json"
         if unmet == ["poses_cached"] and stages["dock"].state is StageState.READY:
-            # The dock stage is done for what it was asked to do, but there
-            # are no poses to select: this is the empty-shard case, and
-            # "complete the earlier stage" would be a lie.
+            # The dock stage is done for what it was asked to do, yet there
+            # are no poses to select. Why decides what to advise, so it is
+            # read off the facts rather than assumed.
             blocked.append(
                 {
                     "stage": s["name"],
                     "reason": "no_poses_cached",
-                    "hint": (
-                        "This shard holds no ligands, so it produced no poses. "
-                        "Dock the other shards -- spolia dock run --shard I/N "
-                        "--json for each I -- or drop --shard, then: " + cmd
-                    ),
+                    "hint": _no_poses_hint(cfg, facts, cmd),
                 }
             )
         elif unmet:

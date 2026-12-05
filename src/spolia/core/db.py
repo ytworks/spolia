@@ -460,9 +460,13 @@ def count_poses(
     dock_keys: Collection[str] | None = None,
 ) -> int:
     args: list[Any] = [receptor_key, box_key]
+    # ``d.status='ok'`` matches load_poses: a failed re-dock leaves its old
+    # pose rows behind, and counting those made "poses are available"
+    # disagree with "poses can be loaded" -- so a caller was told selection
+    # could run and then got POSES_NOT_CACHED from the same database.
     sql = (
         "SELECT COUNT(*) AS n FROM poses p JOIN docks d USING(dock_key)"
-        " WHERE d.receptor_key=? AND d.box_key=?"
+        " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
     )
     sql += _scope(dock_keys, args, "d.dock_key", con=con)
     return int(con.execute(sql, args).fetchone()["n"])
