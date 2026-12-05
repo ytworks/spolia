@@ -122,3 +122,24 @@ def rekey_pose_cache(workdir: Path, library: str = "default") -> int:
     finally:
         con.close()
     return rebound
+
+
+def empty_shard(count: int = 64, *, library_size: int | None = None) -> int:
+    """The index of a shard that holds no ligands, found without side effects.
+
+    Which shard is empty depends on the dock keys, which hash the installed
+    tool versions, so it has to be discovered rather than hardcoded. The probe
+    must be a ``--dry-run``: probing with a real ``dock run`` docks the first
+    non-empty shard it tries, which stores poses and quietly destroys the
+    premise of any test that wanted an empty one.
+    """
+    for index in range(count):
+        res = run("dock", "run", "--shard", f"{index}/{count}", "--dry-run", "--json")
+        assert res.exit_code == 0, res.stdout
+        plan = res.json["result"].get("plan") or [{}]
+        if plan[0].get("items") == 0 and plan[0].get("cached") == 0:
+            return index
+    raise AssertionError(
+        f"no empty shard among {count}"
+        + (f" for {library_size} ligand(s)" if library_size else "")
+    )

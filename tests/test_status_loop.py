@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.cli_harness import rekey_pose_cache, run
+from tests.cli_harness import empty_shard, rekey_pose_cache, run
 
 from spolia.core.exitcodes import Exit
 
@@ -208,13 +208,7 @@ def test_the_loop_terminates_when_poses_are_an_empty_shard_only(
     """A finished shard that produced nothing is the case that kept the loop
     spinning: dock said ready, so selection was advised, and it failed."""
     _prepare(workdir, fixtures, with_poses=False)
-    empty = next(
-        index
-        for index in range(64)
-        if run("dock", "run", "--shard", f"{index}/64", "--json")
-        .json["result"]
-        .get("note")
-    )
+    empty = empty_shard()
     (workdir / "spolia.toml").write_text(f'[dock]\nshard = "{empty}/64"\n')
     assert _drive_loop(workdir) == []
     blocked = {e["stage"]: e for e in run("status", "--json").json["result"]["blocked"]}
@@ -295,13 +289,7 @@ def test_the_advice_covers_every_cause_at_once(workdir: Path, fixtures: Path) ->
         con.commit()
     finally:
         con.close()
-    empty = next(
-        index
-        for index in range(64)
-        if run("dock", "run", "--shard", f"{index}/64", "--json")
-        .json["result"]
-        .get("note")
-    )
+    empty = empty_shard()
     (workdir / "spolia.toml").write_text(
         f'[dock]\nshard = "{empty}/64"\nstore_poses = "none"\n'
     )
@@ -358,3 +346,20 @@ def test_an_unusable_shard_is_a_configuration_error_everywhere(
     # A usable partition is still accepted.
     (workdir / "spolia.toml").write_text('[dock]\nshard = "0/64"\n')
     assert run("status", "--json").exit_code == 0
+
+
+def test_finding_an_empty_shard_changes_nothing(workdir: Path, fixtures: Path) -> None:
+    """The probe has to be a dry run.
+
+    Which shard is empty depends on the dock keys, which hash the installed
+    tool versions, so it is discovered by trying them. Trying them with a real
+    ``dock run`` docks the first non-empty shard, which stores poses and
+    destroys the premise of the test that wanted an empty shard -- on another
+    machine, not on the one the test was written on."""
+    _prepare(workdir, fixtures, with_poses=True)
+    before = _fingerprint(workdir)
+    index = empty_shard()
+    assert 0 <= index < 64
+    assert _fingerprint(workdir) == before, (
+        "looking for an empty shard must not dock anything"
+    )

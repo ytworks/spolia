@@ -13,7 +13,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from tests.cli_harness import rekey_pose_cache, run
+from tests.cli_harness import empty_shard, rekey_pose_cache, run
 
 from spolia.core.exitcodes import Exit
 
@@ -534,18 +534,7 @@ def test_an_empty_shard_is_finished_not_blocked(
     the loop, because status kept handing the same dock command back."""
     from spolia.core.exitcodes import Exit
 
-    empty = None
-    for index in range(64):
-        res = run("dock", "run", "--shard", f"{index}/64", "--dry-run", "--json")
-        if (
-            res.exit_code == 0
-            and res.json["result"].get("plan", [{}])[0].get("items", 0) == 0
-        ):
-            planned = res.json["result"]["plan"][0]
-            if planned.get("cached", 0) == 0:
-                empty = index
-                break
-    assert empty is not None, "no empty shard found among 64"
+    empty = empty_shard()
 
     res = run("dock", "run", "--shard", f"{empty}/64", "--json")
     assert res.exit_code == 0, res.stdout
@@ -652,13 +641,7 @@ def test_an_empty_shard_is_finished_before_any_pose_database_exists(
     )
 
     # A shard that holds none of the 30 fragments.
-    empty = next(
-        index
-        for index in range(64)
-        if run("dock", "run", "--shard", f"{index}/64", "--json")
-        .json["result"]
-        .get("note")
-    )
+    empty = empty_shard()
     (workdir / "spolia.toml").write_text(f'[dock]\nshard = "{empty}/64"\n')
 
     before = run("status", "--json")
