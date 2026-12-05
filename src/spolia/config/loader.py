@@ -90,6 +90,12 @@ def _check_top_level(raw: dict[str, Any], label: str) -> None:
     )
     violations: list[dict[str, Any]] = []
     for key, value in raw.items():
+        if key.startswith("_"):
+            # JSON has no comments, so a leading underscore is the convention
+            # for annotating one -- spolia's own container smoke config uses
+            # it. These are ignored on purpose, which is different from being
+            # dropped by accident.
+            continue
         if key not in known:
             suggestions = difflib.get_close_matches(key, sorted(known), n=3)
             violations.append(

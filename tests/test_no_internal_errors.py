@@ -228,6 +228,24 @@ def test_a_config_that_would_configure_nothing_is_an_error(
         assert any(v["type"] == expected_type for v in violations), violations
         assert any(v["loc"] in tree for v in violations), violations
 
+    # JSON has no comments, so an underscored key is the convention for one --
+    # spolia's own container smoke config uses it, and rejecting it broke the
+    # image smoke test. Ignored on purpose is not the same as dropped by
+    # accident, so only the underscored form is accepted.
+    config.write_text(
+        json.dumps({"_comment": "why this config exists", "schema_version": "1"})
+    )
+    assert run("status", "--config", str(config), "--json").exit_code == 0
+    config.write_text(json.dumps({"comment": "not underscored", "schema_version": "1"}))
+    assert run("status", "--config", str(config), "--json").exit_code == int(Exit.CONFIG)
+
+    # And the config spolia ships for the container must stay valid.
+    shipped = Path(__file__).resolve().parent.parent / "docker" / "smoke.json"
+    if shipped.is_file():
+        assert (
+            run("config", "validate", "--config", str(shipped), "--json").exit_code == 0
+        )
+
     # A near miss suggests the real name.
     config.write_text(json.dumps({"schema_version": "1", "dokc": {}}))
     violations = run("status", "--config", str(config), "--json").json["error"][

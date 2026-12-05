@@ -168,6 +168,11 @@ def _drive_loop(workdir: Path) -> list[str]:
         command = commands[0]
         before = _fingerprint(workdir)
         res = run(*command.split()[1:])
+        if res.exit_code == int(Exit.EXTERNAL_TOOL):
+            # The advice was right and the environment cannot follow it: the
+            # fast lane installs no docking backend. That is not a defect in
+            # what status said, so the walk stops here rather than pretending.
+            pytest.skip(f"{command} needs a docking backend: {res.json['error']['code']}")
         if res.exit_code == int(Exit.NO_RESULTS):
             # The command ran and proved there is nothing to find. Only a
             # change of parameters can move this on, which is the caller's
