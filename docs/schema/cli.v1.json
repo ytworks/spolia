@@ -1,0 +1,2904 @@
+{
+  "commands": [
+    {
+      "command": "spolia config init",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Box center X (ask the human; never inferred).",
+          "name": "--center-x",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Box center Y.",
+          "name": "--center-y",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Box center Z.",
+          "name": "--center-z",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Path to a human-supplied Enamine fragment SD file.",
+          "name": "--library-sdf",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Path to the receptor PDB.",
+          "name": "--receptor-pdb",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Fragments per set (3-5).",
+          "name": "--set-size",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Box size X in Angstrom.",
+          "name": "--size-x",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Box size Y in Angstrom.",
+          "name": "--size-y",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Box size Z in Angstrom.",
+          "name": "--size-z",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "config",
+        "init"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Write spolia.toml from flags."
+    },
+    {
+      "command": "spolia config show",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "config",
+        "show"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Print the fully resolved config with per-key provenance."
+    },
+    {
+      "command": "spolia config validate",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "config",
+        "validate"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Validate the config without side effects."
+    },
+    {
+      "command": "spolia doctor",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "doctor"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Check the environment: vina, chemistry deps, cores, disk, SQLite WAL."
+    },
+    {
+      "command": "spolia schema",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Restrict the dump to one command, e.g. 'dock run'.",
+          "name": "--command",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "json",
+          "enum": [
+            "json",
+            "markdown"
+          ],
+          "help": "json|markdown",
+          "name": "--format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "schema"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Dump the machine-readable capability description of this CLI."
+    },
+    {
+      "command": "spolia status",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "status"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Report project state and the next valid command (read-only)."
+    },
+    {
+      "command": "spolia version",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "version"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Print spolia, contract and dependency versions."
+    }
+  ],
+  "definitions": {
+    "SpoliaConfig": {
+      "$defs": {
+        "BoxConfig": {
+          "additionalProperties": false,
+          "description": "The docking box. Always supplied by a human; spolia never infers it.",
+          "properties": {
+            "center_x": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Center X"
+            },
+            "center_y": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Center Y"
+            },
+            "center_z": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Center Z"
+            },
+            "size_x": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size X"
+            },
+            "size_y": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Y"
+            },
+            "size_z": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Z"
+            }
+          },
+          "title": "BoxConfig",
+          "type": "object"
+        },
+        "ConstraintConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "clash_cutoff": {
+              "default": 3.0,
+              "description": "d_c in Angstrom. 3.0 means genuine interpenetration; 4.0 would penalize the 3.4-4.5 A contacts you want between linkable fragments.",
+              "exclusiveMinimum": 0,
+              "title": "Clash Cutoff",
+              "type": "number"
+            },
+            "clash_mode": {
+              "default": "hard",
+              "enum": [
+                "hard",
+                "soft"
+              ],
+              "title": "Clash Mode",
+              "type": "string"
+            },
+            "contact_hi": {
+              "default": 4.5,
+              "exclusiveMinimum": 0,
+              "title": "Contact Hi",
+              "type": "number"
+            },
+            "contact_lo": {
+              "default": 3.0,
+              "exclusiveMinimum": 0,
+              "title": "Contact Lo",
+              "type": "number"
+            },
+            "linkable": {
+              "default": "soft",
+              "enum": [
+                "off",
+                "soft",
+                "hard"
+              ],
+              "title": "Linkable",
+              "type": "string"
+            },
+            "max_affinity": {
+              "default": -4.5,
+              "description": "H1: reject poses weaker than this.",
+              "title": "Max Affinity",
+              "type": "number"
+            },
+            "max_clashes": {
+              "default": 2,
+              "description": "n_clash >= this+1 is forbidden.",
+              "minimum": 0,
+              "title": "Max Clashes",
+              "type": "integer"
+            },
+            "max_linked_hac": {
+              "default": 0,
+              "description": "0 = off, but the implied size is always reported.",
+              "minimum": 0,
+              "title": "Max Linked Hac",
+              "type": "integer"
+            },
+            "min_centroid_dist": {
+              "default": 3.5,
+              "description": "Redundant once clash checking is on; kept as a readable guard.",
+              "minimum": 0,
+              "title": "Min Centroid Dist",
+              "type": "number"
+            },
+            "min_contacts_for_merge": {
+              "default": 4,
+              "minimum": 1,
+              "title": "Min Contacts For Merge",
+              "type": "integer"
+            },
+            "min_in_pocket_frac": {
+              "default": 0.8,
+              "description": "H2",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Min In Pocket Frac",
+              "type": "number"
+            },
+            "subpocket_exclusive": {
+              "default": true,
+              "title": "Subpocket Exclusive",
+              "type": "boolean"
+            }
+          },
+          "title": "ConstraintConfig",
+          "type": "object"
+        },
+        "DockConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_every": {
+              "default": 200,
+              "minimum": 1,
+              "title": "Checkpoint Every",
+              "type": "integer"
+            },
+            "compress_poses": {
+              "default": true,
+              "title": "Compress Poses",
+              "type": "boolean"
+            },
+            "cpu_per_dock": {
+              "default": 1,
+              "description": "Pinned to 1: Vina with cpu>1 is not bit-reproducible even with a fixed seed. Parallelism is at the process level.",
+              "maximum": 1,
+              "minimum": 1,
+              "title": "Cpu Per Dock",
+              "type": "integer"
+            },
+            "energy_range": {
+              "default": 5.0,
+              "description": "5.0, not Vina's default 3.0.",
+              "exclusiveMinimum": 0,
+              "title": "Energy Range",
+              "type": "number"
+            },
+            "engine": {
+              "default": "bindings",
+              "enum": [
+                "bindings",
+                "binary"
+              ],
+              "title": "Engine",
+              "type": "string"
+            },
+            "exhaustiveness": {
+              "default": 32,
+              "description": "Fragments are cheap; 32 gives stable top poses.",
+              "maximum": 512,
+              "minimum": 1,
+              "title": "Exhaustiveness",
+              "type": "integer"
+            },
+            "library": {
+              "default": "default",
+              "title": "Library",
+              "type": "string"
+            },
+            "max_failure_rate": {
+              "default": 0.25,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Max Failure Rate",
+              "type": "number"
+            },
+            "max_failures": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Max Failures",
+              "type": "integer"
+            },
+            "max_fragments": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Max Fragments",
+              "type": "integer"
+            },
+            "min_rmsd": {
+              "default": 1.0,
+              "exclusiveMinimum": 0,
+              "title": "Min Rmsd",
+              "type": "number"
+            },
+            "num_modes": {
+              "default": 20,
+              "description": "20, not Vina's default 9: the default truncates by energy and discards alternative-site poses the coverage objective needs.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Num Modes",
+              "type": "integer"
+            },
+            "on_error": {
+              "default": "skip",
+              "enum": [
+                "skip",
+                "fail"
+              ],
+              "title": "On Error",
+              "type": "string"
+            },
+            "receptor": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Receptor"
+            },
+            "resume": {
+              "default": true,
+              "title": "Resume",
+              "type": "boolean"
+            },
+            "retries": {
+              "default": 1,
+              "minimum": 0,
+              "title": "Retries",
+              "type": "integer"
+            },
+            "score_fn": {
+              "default": "vina",
+              "enum": [
+                "vina",
+                "vinardo",
+                "consensus"
+              ],
+              "title": "Score Fn",
+              "type": "string"
+            },
+            "shard": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d+/\\d+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Shard"
+            },
+            "store_poses": {
+              "default": "all",
+              "enum": [
+                "best",
+                "all",
+                "none"
+              ],
+              "title": "Store Poses",
+              "type": "string"
+            },
+            "timeout_per_dock": {
+              "default": 300.0,
+              "exclusiveMinimum": 0,
+              "title": "Timeout Per Dock",
+              "type": "number"
+            },
+            "vina_bin": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vina Bin"
+            }
+          },
+          "title": "DockConfig",
+          "type": "object"
+        },
+        "LibraryImportConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "allow_elements": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Allow Elements",
+              "type": "array"
+            },
+            "dedupe_by": {
+              "default": "inchikey",
+              "enum": [
+                "inchikey",
+                "inchikey-skeleton",
+                "smiles",
+                "none"
+              ],
+              "title": "Dedupe By",
+              "type": "string"
+            },
+            "desalt": {
+              "default": true,
+              "title": "Desalt",
+              "type": "boolean"
+            },
+            "format": {
+              "default": "auto",
+              "enum": [
+                "auto",
+                "sdf",
+                "sdf-gz",
+                "smiles-csv",
+                "smi"
+              ],
+              "title": "Format",
+              "type": "string"
+            },
+            "hba_max": {
+              "default": 3,
+              "minimum": 0,
+              "title": "Hba Max",
+              "type": "integer"
+            },
+            "hbd_max": {
+              "default": 3,
+              "minimum": 0,
+              "title": "Hbd Max",
+              "type": "integer"
+            },
+            "heavy_atoms_max": {
+              "default": 22,
+              "minimum": 1,
+              "title": "Heavy Atoms Max",
+              "type": "integer"
+            },
+            "heavy_atoms_min": {
+              "default": 8,
+              "minimum": 1,
+              "title": "Heavy Atoms Min",
+              "type": "integer"
+            },
+            "id_column": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Id Column"
+            },
+            "id_property": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Id Property"
+            },
+            "input": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Input",
+              "type": "array"
+            },
+            "keep_rejects": {
+              "default": true,
+              "title": "Keep Rejects",
+              "type": "boolean"
+            },
+            "logp_max": {
+              "default": 3.0,
+              "title": "Logp Max",
+              "type": "number"
+            },
+            "max_abs_charge": {
+              "default": 1,
+              "minimum": 0,
+              "title": "Max Abs Charge",
+              "type": "integer"
+            },
+            "max_records": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Max Records",
+              "type": "integer"
+            },
+            "mw_max": {
+              "default": 300.0,
+              "exclusiveMinimum": 0,
+              "title": "Mw Max",
+              "type": "number"
+            },
+            "mw_min": {
+              "default": 100.0,
+              "minimum": 0,
+              "title": "Mw Min",
+              "type": "number"
+            },
+            "name": {
+              "default": "default",
+              "title": "Name",
+              "type": "string"
+            },
+            "neutralize": {
+              "default": true,
+              "title": "Neutralize",
+              "type": "boolean"
+            },
+            "pains": {
+              "default": false,
+              "title": "Pains",
+              "type": "boolean"
+            },
+            "remove_stereo": {
+              "default": false,
+              "title": "Remove Stereo",
+              "type": "boolean"
+            },
+            "rotb_max": {
+              "default": 3,
+              "minimum": 0,
+              "title": "Rotb Max",
+              "type": "integer"
+            },
+            "rule_of_three": {
+              "default": true,
+              "title": "Rule Of Three",
+              "type": "boolean"
+            },
+            "sample": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Sample",
+              "type": "integer"
+            },
+            "smiles_column": {
+              "default": "smiles",
+              "title": "Smiles Column",
+              "type": "string"
+            },
+            "standardize": {
+              "default": true,
+              "title": "Standardize",
+              "type": "boolean"
+            },
+            "tpsa_max": {
+              "default": 60.0,
+              "exclusiveMinimum": 0,
+              "title": "Tpsa Max",
+              "type": "number"
+            }
+          },
+          "title": "LibraryImportConfig",
+          "type": "object"
+        },
+        "LibraryPrepareConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "add_hydrogens": {
+              "default": true,
+              "title": "Add Hydrogens",
+              "type": "boolean"
+            },
+            "embed_max_iters": {
+              "default": 400,
+              "minimum": 1,
+              "title": "Embed Max Iters",
+              "type": "integer"
+            },
+            "etkdg_version": {
+              "default": 3,
+              "enum": [
+                1,
+                2,
+                3
+              ],
+              "title": "Etkdg Version",
+              "type": "integer"
+            },
+            "ff_max_iters": {
+              "default": 500,
+              "minimum": 0,
+              "title": "Ff Max Iters",
+              "type": "integer"
+            },
+            "forcefield": {
+              "default": "mmff94s",
+              "enum": [
+                "mmff94",
+                "mmff94s",
+                "uff",
+                "none"
+              ],
+              "title": "Forcefield",
+              "type": "string"
+            },
+            "max_failure_rate": {
+              "default": 0.25,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Max Failure Rate",
+              "type": "number"
+            },
+            "merge_nonpolar_hydrogens": {
+              "default": true,
+              "title": "Merge Nonpolar Hydrogens",
+              "type": "boolean"
+            },
+            "name": {
+              "default": "default",
+              "title": "Name",
+              "type": "string"
+            },
+            "num_confs": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Num Confs",
+              "type": "integer"
+            },
+            "on_error": {
+              "default": "skip",
+              "enum": [
+                "skip",
+                "fail"
+              ],
+              "title": "On Error",
+              "type": "string"
+            },
+            "prune_rms": {
+              "default": 0.5,
+              "minimum": 0,
+              "title": "Prune Rms",
+              "type": "number"
+            },
+            "rigid_macrocycles": {
+              "default": false,
+              "title": "Rigid Macrocycles",
+              "type": "boolean"
+            },
+            "timeout_per_ligand": {
+              "default": 60.0,
+              "exclusiveMinimum": 0,
+              "title": "Timeout Per Ligand",
+              "type": "number"
+            }
+          },
+          "title": "LibraryPrepareConfig",
+          "type": "object"
+        },
+        "ProjectConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "ignore_tool_versions": {
+              "default": false,
+              "description": "Exclude rdkit/meeko/vina versions from cache keys so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+              "title": "Ignore Tool Versions",
+              "type": "boolean"
+            },
+            "jobs": {
+              "default": 0,
+              "description": "0 = auto (cgroup-aware)",
+              "minimum": 0,
+              "title": "Jobs",
+              "type": "integer"
+            },
+            "name": {
+              "default": "spolia-project",
+              "title": "Name",
+              "type": "string"
+            },
+            "seed": {
+              "default": 42,
+              "minimum": 0,
+              "title": "Seed",
+              "type": "integer"
+            },
+            "workdir": {
+              "default": ".",
+              "title": "Workdir",
+              "type": "string"
+            }
+          },
+          "title": "ProjectConfig",
+          "type": "object"
+        },
+        "ReceptorConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "allow_bad_res": {
+              "default": false,
+              "title": "Allow Bad Res",
+              "type": "boolean"
+            },
+            "altloc": {
+              "default": "first",
+              "enum": [
+                "first",
+                "A",
+                "B",
+                "none"
+              ],
+              "title": "Altloc",
+              "type": "string"
+            },
+            "box": {
+              "$ref": "#/$defs/BoxConfig"
+            },
+            "chain": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Chain",
+              "type": "array"
+            },
+            "charge_model": {
+              "default": "gasteiger",
+              "enum": [
+                "gasteiger",
+                "zero",
+                "read"
+              ],
+              "title": "Charge Model",
+              "type": "string"
+            },
+            "delete_residues": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Delete Residues",
+              "type": "array"
+            },
+            "flex_residue": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Flex Residue",
+              "type": "array"
+            },
+            "keep_hetero": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Keep Hetero",
+              "type": "array"
+            },
+            "keep_waters": {
+              "default": false,
+              "title": "Keep Waters",
+              "type": "boolean"
+            },
+            "model": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Model",
+              "type": "integer"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Name"
+            },
+            "pdb": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pdb"
+            }
+          },
+          "title": "ReceptorConfig",
+          "type": "object"
+        },
+        "ReportConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "embed_images": {
+              "default": true,
+              "title": "Embed Images",
+              "type": "boolean"
+            },
+            "format": {
+              "items": {
+                "enum": [
+                  "json",
+                  "md",
+                  "html",
+                  "csv",
+                  "sdf",
+                  "pdb-complex"
+                ],
+                "type": "string"
+              },
+              "title": "Format",
+              "type": "array"
+            },
+            "include_poses": {
+              "default": true,
+              "title": "Include Poses",
+              "type": "boolean"
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Title"
+            },
+            "top_k": {
+              "default": 10,
+              "minimum": 1,
+              "title": "Top K",
+              "type": "integer"
+            }
+          },
+          "title": "ReportConfig",
+          "type": "object"
+        },
+        "ScoreConfig": {
+          "additionalProperties": false,
+          "description": "Weights of the set objective. Hashed into ``select_key``.",
+          "properties": {
+            "heavy_atom_ref": {
+              "default": 16,
+              "description": "H_ref: median Enamine fragment.",
+              "minimum": 1,
+              "title": "Heavy Atom Ref",
+              "type": "integer"
+            },
+            "le_blend": {
+              "default": 0.5,
+              "description": "lambda in q = (-a)[(1-l) + l*H_ref/H]. 0 = raw affinity, 1 = pure ligand efficiency. 0.5 bounds size bias without handing the result to Vina's discrimination floor.",
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Le Blend",
+              "type": "number"
+            },
+            "link_weight": {
+              "default": 1.0,
+              "description": "w_l",
+              "minimum": 0,
+              "title": "Link Weight",
+              "type": "number"
+            },
+            "merge_bonus": {
+              "default": 0.75,
+              "description": "w_m, merge mode only.",
+              "minimum": 0,
+              "title": "Merge Bonus",
+              "type": "number"
+            },
+            "overlap_penalty": {
+              "default": 4.0,
+              "description": "w_c, soft clash mode only.",
+              "minimum": 0,
+              "title": "Overlap Penalty",
+              "type": "number"
+            },
+            "subpocket_weight": {
+              "default": 1.5,
+              "description": "w_s",
+              "minimum": 0,
+              "title": "Subpocket Weight",
+              "type": "number"
+            },
+            "voxel_coverage_weight": {
+              "default": 0.0,
+              "description": "w_v. Zero by default: under a hard non-overlap constraint the voxel union degenerates into total fragment volume, which reintroduces the size bias that le_blend removes. Reported, not optimized.",
+              "minimum": 0,
+              "title": "Voxel Coverage Weight",
+              "type": "number"
+            }
+          },
+          "title": "ScoreConfig",
+          "type": "object"
+        },
+        "SelectConfig": {
+          "additionalProperties": false,
+          "properties": {
+            "baseline": {
+              "default": true,
+              "description": "Always run beam alongside for reference.",
+              "title": "Baseline",
+              "type": "boolean"
+            },
+            "beam_width": {
+              "default": 500,
+              "minimum": 1,
+              "title": "Beam Width",
+              "type": "integer"
+            },
+            "compare": {
+              "default": false,
+              "title": "Compare",
+              "type": "boolean"
+            },
+            "constraints": {
+              "$ref": "#/$defs/ConstraintConfig"
+            },
+            "diversity_jaccard": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Diversity Jaccard",
+              "type": "number"
+            },
+            "exact": {
+              "default": false,
+              "title": "Exact",
+              "type": "boolean"
+            },
+            "max_poses_per_fragment": {
+              "default": 3,
+              "minimum": 1,
+              "title": "Max Poses Per Fragment",
+              "type": "integer"
+            },
+            "mode": {
+              "default": "link",
+              "enum": [
+                "link",
+                "merge"
+              ],
+              "title": "Mode",
+              "type": "string"
+            },
+            "n_startup_trials": {
+              "default": 100,
+              "minimum": 1,
+              "title": "N Startup Trials",
+              "type": "integer"
+            },
+            "optimizer": {
+              "default": "beam",
+              "enum": [
+                "beam",
+                "ilp",
+                "optuna",
+                "random",
+                "bruteforce"
+              ],
+              "title": "Optimizer",
+              "type": "string"
+            },
+            "per_subpocket": {
+              "default": 64,
+              "minimum": 1,
+              "title": "Per Subpocket",
+              "type": "integer"
+            },
+            "sampler": {
+              "default": "tpe",
+              "enum": [
+                "tpe",
+                "nsga2",
+                "random",
+                "bruteforce"
+              ],
+              "title": "Sampler",
+              "type": "string"
+            },
+            "score": {
+              "$ref": "#/$defs/ScoreConfig"
+            },
+            "set_size": {
+              "default": 3,
+              "maximum": 8,
+              "minimum": 2,
+              "title": "Set Size",
+              "type": "integer"
+            },
+            "set_size_max": {
+              "anyOf": [
+                {
+                  "maximum": 8,
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Set Size Max"
+            },
+            "shortlist_size": {
+              "default": 512,
+              "maximum": 8192,
+              "minimum": 8,
+              "title": "Shortlist Size",
+              "type": "integer"
+            },
+            "subpockets": {
+              "default": "receptor",
+              "enum": [
+                "receptor",
+                "poses",
+                "file"
+              ],
+              "title": "Subpockets",
+              "type": "string"
+            },
+            "subpockets_file": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Subpockets File"
+            },
+            "top_k": {
+              "default": 30,
+              "description": "Never report a single winning set.",
+              "minimum": 1,
+              "title": "Top K",
+              "type": "integer"
+            },
+            "trials": {
+              "default": 2000,
+              "minimum": 1,
+              "title": "Trials",
+              "type": "integer"
+            },
+            "voxel_spacing": {
+              "default": 1.0,
+              "exclusiveMinimum": 0,
+              "title": "Voxel Spacing",
+              "type": "number"
+            }
+          },
+          "title": "SelectConfig",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The whole resolved configuration.",
+      "properties": {
+        "dock": {
+          "$ref": "#/$defs/DockConfig"
+        },
+        "library_import": {
+          "$ref": "#/$defs/LibraryImportConfig"
+        },
+        "library_prepare": {
+          "$ref": "#/$defs/LibraryPrepareConfig"
+        },
+        "project": {
+          "$ref": "#/$defs/ProjectConfig"
+        },
+        "receptor": {
+          "$ref": "#/$defs/ReceptorConfig"
+        },
+        "report": {
+          "$ref": "#/$defs/ReportConfig"
+        },
+        "schema_version": {
+          "default": "1",
+          "pattern": "^\\d+$",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "select": {
+          "$ref": "#/$defs/SelectConfig"
+        }
+      },
+      "title": "SpoliaConfig",
+      "type": "object"
+    }
+  },
+  "error_codes": [
+    {
+      "code": "BOX_REQUIRED",
+      "exit_code": 5,
+      "exit_name": "PRECONDITION",
+      "hint_template": "Ask the human for the docking box and pass it as --center-x/--center-y/--center-z and --size-x/--size-y/--size-z. Do NOT infer or invent these numbers from the PDB: spolia deliberately has no pocket detection. Ask them: 'What box center (x, y, z) and size should I dock into for this target?'",
+      "retryable": false
+    },
+    {
+      "code": "CANCELLED",
+      "exit_code": 9,
+      "exit_name": "CANCELLED",
+      "hint_template": "State was flushed to the workdir, so no work was lost. Re-run the same command to resume; confirm what completed with: spolia status --json",
+      "retryable": true
+    },
+    {
+      "code": "COMMAND_TIMEOUT",
+      "exit_code": 8,
+      "exit_name": "TIMEOUT",
+      "hint_template": "Raise --timeout, or split the work into bounded calls with --shard I/N. Progress is checkpointed, so re-running resumes.",
+      "retryable": true
+    },
+    {
+      "code": "CONFIG_INVALID",
+      "exit_code": 3,
+      "exit_name": "CONFIG",
+      "hint_template": "Fix the keys listed in details.violations, then re-check with: spolia config validate --json",
+      "retryable": false
+    },
+    {
+      "code": "CONFIG_NOT_FOUND",
+      "exit_code": 3,
+      "exit_name": "CONFIG",
+      "hint_template": "Create one with: spolia config init --json  (or pass --config <path>, or pipe JSON with --config -)",
+      "retryable": false
+    },
+    {
+      "code": "DEPENDENCY_MISSING",
+      "exit_code": 6,
+      "exit_name": "EXTERNAL_TOOL",
+      "hint_template": "Install the extra named in details.extra (e.g. `pip install 'spolia[chem]'`), or use the spolia container which bundles every scientific dependency. Diagnose with: spolia doctor --json",
+      "retryable": false
+    },
+    {
+      "code": "DESTRUCTIVE_CONFIRMATION_REQUIRED",
+      "exit_code": 2,
+      "exit_name": "USAGE",
+      "hint_template": "This would discard details.invalidated_count cached results. Re-run with --yes if that is genuinely intended; otherwise inspect state first with `spolia status --json` -- --force cannot be undone.",
+      "retryable": false
+    },
+    {
+      "code": "EXTERNAL_TOOL_FAILED",
+      "exit_code": 6,
+      "exit_name": "EXTERNAL_TOOL",
+      "hint_template": "Inspect details.stderr, then verify the environment with: spolia doctor --json",
+      "retryable": false
+    },
+    {
+      "code": "INCOMPLETE_COMMAND",
+      "exit_code": 2,
+      "exit_name": "USAGE",
+      "hint_template": "Append one of the verbs listed in details.available_verbs, e.g. `spolia dock run --json`. Discover the full tree with: spolia schema --json",
+      "retryable": false
+    },
+    {
+      "code": "INPUT_FORMAT_INVALID",
+      "exit_code": 4,
+      "exit_name": "INPUT_DATA",
+      "hint_template": "Pass the correct --format, or ask the human for a file in a supported format (details.supported lists them).",
+      "retryable": false
+    },
+    {
+      "code": "INPUT_UNREADABLE",
+      "exit_code": 4,
+      "exit_name": "INPUT_DATA",
+      "hint_template": "Check the path and permissions in details.path. Ask the human for a readable file if it is missing.",
+      "retryable": false
+    },
+    {
+      "code": "INSUFFICIENT_RESOURCES",
+      "exit_code": 11,
+      "exit_name": "RESOURCES",
+      "hint_template": "Free disk space, or lower --jobs. Check headroom with: spolia doctor --json",
+      "retryable": false
+    },
+    {
+      "code": "INVALID_ARGUMENT",
+      "exit_code": 2,
+      "exit_name": "USAGE",
+      "hint_template": "Correct the value named in details.violations. Allowed ranges are in: spolia schema --json",
+      "retryable": false
+    },
+    {
+      "code": "LIBRARY_NOT_PREPARED",
+      "exit_code": 5,
+      "exit_name": "PRECONDITION",
+      "hint_template": "Run: spolia library prepare --library <name> --json  (list imported libraries with: spolia library ls --json)",
+      "retryable": false
+    },
+    {
+      "code": "LIBRARY_SOURCE_MISSING",
+      "exit_code": 4,
+      "exit_name": "INPUT_DATA",
+      "hint_template": "Ask the human for the path to a downloaded Enamine fragment SD file, then pass it as --input <path>. Enamine publishes its fragment libraries at https://enamine.net/fragments ; do NOT attempt to download it yourself -- fetching it unattended yields an HTML page saved as .sdf. Ask them: 'Which Enamine fragment SD file should I use, and where is it on this machine?'",
+      "retryable": false
+    },
+    {
+      "code": "NO_FEASIBLE_SET",
+      "exit_code": 7,
+      "exit_name": "NO_RESULTS",
+      "hint_template": "No set of --set-size poses satisfies the hard constraints; details.max_feasible_k is the largest that does. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size.",
+      "retryable": false
+    },
+    {
+      "code": "NO_FRAGMENTS_KEPT",
+      "exit_code": 7,
+      "exit_name": "NO_RESULTS",
+      "hint_template": "Every input molecule was filtered out. details.filtered_out_by shows which rule removed how many. Relax that rule (e.g. --mw-max, --heavy-atoms-max) or pass --no-rule-of-three.",
+      "retryable": false
+    },
+    {
+      "code": "NO_POSES_IN_POCKET",
+      "exit_code": 7,
+      "exit_name": "NO_RESULTS",
+      "hint_template": "No pose kept >=--min-in-pocket-frac of its heavy atoms inside the box. The box may be off-target or too small: ask the human to confirm the box center and size.",
+      "retryable": false
+    },
+    {
+      "code": "PARTIAL_FAILURE",
+      "exit_code": 10,
+      "exit_name": "PARTIAL",
+      "hint_template": "Item failures exceeded --max-failure-rate. Inspect them with `spolia dock ls --status failed --json`, then retry just those with `spolia dock run --resume --json`, or accept the result with --ignore-failures.",
+      "retryable": true
+    },
+    {
+      "code": "POSES_NOT_CACHED",
+      "exit_code": 5,
+      "exit_name": "PRECONDITION",
+      "hint_template": "Run: spolia dock run --json",
+      "retryable": false
+    },
+    {
+      "code": "RECEPTOR_AMBIGUOUS",
+      "exit_code": 5,
+      "exit_name": "PRECONDITION",
+      "hint_template": "More than one prepared receptor exists. Pass --receptor <name> using a name from details.available.",
+      "retryable": false
+    },
+    {
+      "code": "RECEPTOR_NOT_PREPARED",
+      "exit_code": 5,
+      "exit_name": "PRECONDITION",
+      "hint_template": "Run: spolia receptor prepare --pdb <receptor.pdb> --center-x <X> --center-y <Y> --center-z <Z> --size-x <A> --size-y <B> --size-z <C> --json",
+      "retryable": false
+    },
+    {
+      "code": "RECEPTOR_TEMPLATE_MISMATCH",
+      "exit_code": 4,
+      "exit_name": "INPUT_DATA",
+      "hint_template": "Meeko could not match the residues in details.bad_residues. Retry with `--allow-bad-res` to skip them, `--delete-residue <CHAIN:RESNUM>` to drop them, `--keep-hetero <RESNAME>` to parameterize a cofactor or metal, or `--altloc A` if the entry has alternate locations. Ask the human which is correct for this structure before guessing.",
+      "retryable": false
+    },
+    {
+      "code": "SCHEMA_VERSION_UNSUPPORTED",
+      "exit_code": 13,
+      "exit_name": "SCHEMA_MISMATCH",
+      "hint_template": "This build supports the versions in details.supported. Request one of those via --schema-version, or upgrade spolia.",
+      "retryable": false
+    },
+    {
+      "code": "STAGE_NOT_READY",
+      "exit_code": 5,
+      "exit_name": "PRECONDITION",
+      "hint_template": "Run the command in details.required_command first, or inspect project state with: spolia status --json",
+      "retryable": false
+    },
+    {
+      "code": "UNKNOWN_OPTION",
+      "exit_code": 2,
+      "exit_name": "USAGE",
+      "hint_template": "Use a flag from details.did_you_mean, or list every valid flag with: spolia schema --command '<group> <verb>' --json",
+      "retryable": false
+    },
+    {
+      "code": "WORKDIR_LOCKED",
+      "exit_code": 12,
+      "exit_name": "LOCKED",
+      "hint_template": "Another spolia process holds the lock (details.pid/host/command). Poll `spolia status --json` and retry when it clears.",
+      "retryable": true
+    },
+    {
+      "code": "WORKDIR_VERSION_MISMATCH",
+      "exit_code": 13,
+      "exit_name": "SCHEMA_MISMATCH",
+      "hint_template": "Run: spolia cache migrate --json",
+      "retryable": false
+    }
+  ],
+  "exit_codes": [
+    {
+      "agent_action": "Continue.",
+      "code": 0,
+      "meaning": "Success, or a cached no-op.",
+      "name": "OK"
+    },
+    {
+      "agent_action": "Report it; do not retry.",
+      "code": 1,
+      "meaning": "Unhandled bug in spolia.",
+      "name": "INTERNAL"
+    },
+    {
+      "agent_action": "Fix argv using error.details (did_you_mean / available_verbs).",
+      "code": 2,
+      "meaning": "Bad, unknown, or missing flag, or an incomplete command.",
+      "name": "USAGE"
+    },
+    {
+      "agent_action": "Fix the config; see error.details.violations.",
+      "code": 3,
+      "meaning": "Config file failed to parse or validate.",
+      "name": "CONFIG"
+    },
+    {
+      "agent_action": "Ask the human for a valid input file.",
+      "code": 4,
+      "meaning": "An input file is unreadable, corrupt, empty, or the wrong format.",
+      "name": "INPUT_DATA"
+    },
+    {
+      "agent_action": "Run the command named in error.hint.",
+      "code": 5,
+      "meaning": "A pipeline stage ran out of order, or a required artifact is missing.",
+      "name": "PRECONDITION"
+    },
+    {
+      "agent_action": "Run: spolia doctor --json",
+      "code": 6,
+      "meaning": "An external tool (vina, pdb2pqr) is missing or crashed.",
+      "name": "EXTERNAL_TOOL"
+    },
+    {
+      "agent_action": "Relax the parameters named in error.hint.",
+      "code": 7,
+      "meaning": "The command completed but produced nothing usable.",
+      "name": "NO_RESULTS"
+    },
+    {
+      "agent_action": "Raise --timeout, or split the work with --shard.",
+      "code": 8,
+      "meaning": "The --timeout budget was exceeded.",
+      "name": "TIMEOUT"
+    },
+    {
+      "agent_action": "Re-run the same command to resume.",
+      "code": 9,
+      "meaning": "Interrupted by SIGINT/SIGTERM; state was flushed.",
+      "name": "CANCELLED"
+    },
+    {
+      "agent_action": "Inspect warnings, then re-run with --resume.",
+      "code": 10,
+      "meaning": "Completed, but item failures exceeded the allowed threshold.",
+      "name": "PARTIAL"
+    },
+    {
+      "agent_action": "Free space or lower --jobs.",
+      "code": 11,
+      "meaning": "Out of disk, out of memory, or the workdir is not writable.",
+      "name": "RESOURCES"
+    },
+    {
+      "agent_action": "Retryable: poll spolia status --json and retry.",
+      "code": 12,
+      "meaning": "Another process holds the workdir lock.",
+      "name": "LOCKED"
+    },
+    {
+      "agent_action": "Upgrade/downgrade spolia, or run: spolia cache migrate",
+      "code": 13,
+      "meaning": "Unsupported --schema-version, or the workdir was written by an incompatible spolia version.",
+      "name": "SCHEMA_MISMATCH"
+    }
+  ],
+  "schema_version": "1",
+  "spolia_version": "0.1.0",
+  "stages": [
+    {
+      "command": "library import",
+      "idempotent": true,
+      "long_running": false,
+      "name": "library-import",
+      "provides": [
+        "library_imported"
+      ],
+      "requires": []
+    },
+    {
+      "command": "library prepare",
+      "idempotent": true,
+      "long_running": true,
+      "name": "library-prepare",
+      "provides": [
+        "ligands_prepared"
+      ],
+      "requires": [
+        "library_imported"
+      ]
+    },
+    {
+      "command": "receptor prepare",
+      "idempotent": true,
+      "long_running": false,
+      "name": "receptor-prepare",
+      "provides": [
+        "receptor_prepared"
+      ],
+      "requires": []
+    },
+    {
+      "command": "dock run",
+      "idempotent": true,
+      "long_running": true,
+      "name": "dock",
+      "provides": [
+        "poses_cached"
+      ],
+      "requires": [
+        "receptor_prepared",
+        "ligands_prepared"
+      ]
+    },
+    {
+      "command": "subpockets build",
+      "idempotent": true,
+      "long_running": false,
+      "name": "subpockets",
+      "provides": [
+        "subpockets_defined"
+      ],
+      "requires": [
+        "receptor_prepared"
+      ]
+    },
+    {
+      "command": "select run",
+      "idempotent": true,
+      "long_running": false,
+      "name": "select",
+      "provides": [
+        "sets_selected"
+      ],
+      "requires": [
+        "poses_cached",
+        "subpockets_defined"
+      ]
+    },
+    {
+      "command": "report build",
+      "idempotent": true,
+      "long_running": false,
+      "name": "report",
+      "provides": [
+        "report_built"
+      ],
+      "requires": [
+        "sets_selected"
+      ]
+    }
+  ],
+  "supported_schema_versions": [
+    "1"
+  ]
+}

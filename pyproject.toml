@@ -1,0 +1,82 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "spolia"
+description = "Find sets of Enamine fragments that cover a binding pocket, with AutoDock Vina and combinatorial set selection."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11,<3.14"
+dynamic = ["version"]
+keywords = ["docking", "fragment-based drug discovery", "autodock-vina", "cheminformatics"]
+classifiers = [
+  "Intended Audience :: Science/Research",
+  "Topic :: Scientific/Engineering :: Chemistry",
+  "Programming Language :: Python :: 3",
+]
+dependencies = [
+  "typer>=0.12,<0.17",
+  "click>=8.1,<9",
+  "pydantic>=2.7,<3",
+  "numpy>=1.26,<3",
+  "optuna>=3.6,<6",
+  "zstandard>=0.22",
+  "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+# rdkit/meeko come from conda-forge in the container; a hard pip dependency
+# would make pip "fix" a perfectly good conda install.
+chem = ["rdkit>=2024.3", "meeko>=0.8", "gemmi>=0.6", "scipy>=1.11"]
+# The bindings are the default docking backend but stay optional so the CLI
+# surface (status/schema/doctor) installs anywhere.
+vina = ["vina>=1.2.5"]
+ilp = ["mip>=1.15"]
+all = ["spolia[chem,vina,ilp]"]
+dev = [
+  "pytest>=8",
+  "pytest-cov",
+  "pytest-xdist",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "jsonschema>=4",
+  "syrupy>=4",
+]
+
+[project.scripts]
+spolia = "spolia.cli.main:main"
+
+[tool.hatch.version]
+path = "src/spolia/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/spolia"]
+
+[tool.ruff]
+line-length = 90
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "C4", "PTH", "RET"]
+ignore = ["E501", "B008", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "C408"]
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["spolia"]
+mypy_path = "src"
+warn_unused_ignores = false
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+  "chem: needs rdkit/meeko",
+  "vina: needs the vina backend and real docking",
+]
+addopts = "-q --strict-markers"

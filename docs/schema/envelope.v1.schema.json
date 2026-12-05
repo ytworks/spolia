@@ -1,0 +1,244 @@
+{
+  "$id": "https://github.com/ytworks/spolia/docs/schema/envelope.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Exactly one of these objects is printed on stdout by every spolia command, on success and on failure alike.",
+  "oneOf": [
+    {
+      "not": {
+        "required": [
+          "error"
+        ]
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "result"
+        ]
+      },
+      "required": [
+        "error"
+      ]
+    }
+  ],
+  "properties": {
+    "argv_digest": {
+      "type": "string"
+    },
+    "artifacts": {
+      "items": {
+        "properties": {
+          "bytes": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "path"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "cache": {
+      "properties": {
+        "hit": {
+          "type": "boolean"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "key": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage",
+        "key",
+        "hit"
+      ],
+      "type": "object"
+    },
+    "command": {
+      "type": "string"
+    },
+    "counts": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "required": [
+        "total",
+        "done",
+        "cached",
+        "failed",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "duration_s": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "error": {
+      "properties": {
+        "caused_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object"
+        },
+        "docs_url": {
+          "type": "string"
+        },
+        "hint": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retry_after_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "hint",
+        "retryable",
+        "details"
+      ],
+      "type": "object"
+    },
+    "exit_code": {
+      "maximum": 13,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "finished_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "next": {
+      "items": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "why"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "partial_result": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "result": {
+      "type": "object"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "spolia_version": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "noop",
+        "partial",
+        "error",
+        "started"
+      ]
+    },
+    "warnings": {
+      "items": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "count",
+          "message",
+          "hint"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "workdir": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "spolia_version",
+    "command",
+    "status",
+    "exit_code",
+    "started_at",
+    "artifacts",
+    "warnings",
+    "next"
+  ],
+  "title": "spolia stdout envelope",
+  "type": "object"
+}
