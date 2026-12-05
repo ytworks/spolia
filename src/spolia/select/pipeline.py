@@ -8,6 +8,7 @@ instead of hours.
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,11 @@ from spolia.geometry import Grid, PairIndex, Pose, heavy_from_pose_row
 from spolia.scoring import SetScorer
 from spolia.select import shortlist as sl
 from spolia.select.search import SearchResult, compare_against_random, run_search
-from spolia.select.space import build_space, choose_sampler
+from spolia.select.space import (
+    DEFAULT_BRUTEFORCE_BUDGET,
+    build_space,
+    choose_sampler,
+)
 from spolia.subpockets import Subpockets, from_file, from_poses, from_receptor
 
 #: Exit-vector geometry for the bridgeability graph (Angstrom).
@@ -42,7 +47,12 @@ class SelectOutcome:
 
 
 def load_poses(
-    con: Any, *, receptor_key: str, box_key: str, limit: int = 0
+    con: Any,
+    *,
+    receptor_key: str,
+    box_key: str,
+    limit: int = 0,
+    dock_keys: Collection[str] | None = None,
 ) -> list[Pose]:
     """Materialize cached poses with heavy-atom geometry.
 
@@ -50,7 +60,9 @@ def load_poses(
     array includes polar hydrogens because Meeko merges only non-polar ones.
     """
     out: list[Pose] = []
-    for row in db.load_poses(con, receptor_key=receptor_key, box_key=box_key):
+    for row in db.load_poses(
+        con, receptor_key=receptor_key, box_key=box_key, dock_keys=dock_keys
+    ):
         heavy = heavy_from_pose_row(row)
         if heavy.size == 0:
             continue
@@ -194,15 +206,24 @@ def run(
     center: tuple[float, float, float],
     size: tuple[float, float, float],
     compare: bool = False,
-    bruteforce_budget: int = 50_000,
+    bruteforce_budget: int = DEFAULT_BRUTEFORCE_BUDGET,
     storage: str | None = None,
     study_name: str | None = None,
+    dock_keys: Collection[str] | None = None,
 ) -> SelectOutcome:
-    """Run Stage B end to end."""
+    """Run Stage B end to end.
+
+    ``dock_keys`` restricts the candidate poses to the docks the caller asked
+    for. Without it every pose stored for the receptor and box is a candidate,
+    including fragments from another library and poses computed under other
+    dock parameters.
+    """
     from spolia.core.errors import NoFeasibleSet, NoPosesInPocket, PosesNotCached
 
     cfg = config.select
-    poses = load_poses(con, receptor_key=receptor_key, box_key=box_key)
+    poses = load_poses(
+        con, receptor_key=receptor_key, box_key=box_key, dock_keys=dock_keys
+    )
     if not poses:
         raise PosesNotCached(
             "No cached poses for this receptor and box.",

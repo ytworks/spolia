@@ -16,6 +16,43 @@ def _resolve(ctx: Ctx) -> dict[str, Any]:
     return _resolve_receptor(ctx)
 
 
+def _subpockets_identity(ctx: Ctx) -> str | None:
+    """What the sub-pocket definition actually is, for the cache key.
+
+    With ``--subpockets file`` the definition lives in a file the caller can
+    edit in place: hashing only the mode meant editing a sphere's centre or
+    radius returned the previous selection unchanged.
+    """
+    from spolia.core.errors import InvalidArgument
+    from spolia.core.hashing import file_digest
+
+    cfg = ctx.config.select
+    if cfg.subpockets != "file":
+        return None
+    if not cfg.subpockets_file:
+        raise InvalidArgument(
+            "--subpockets file needs --subpockets-file <path>.",
+            details={"subpockets": cfg.subpockets},
+            hint=(
+                "Pass the sphere definitions with: spolia select run "
+                "--subpockets file --subpockets-file <path.json> --json"
+            ),
+        )
+    path = Path(cfg.subpockets_file)
+    if not path.is_file():
+        from spolia.core.errors import InputUnreadable
+
+        raise InputUnreadable(
+            f"The sub-pocket file {str(path)!r} does not exist.",
+            details={"subpockets_file": str(path)},
+            hint=(
+                "Ask the human for the sub-pocket sphere file, or use "
+                "--subpockets receptor to decompose the cavity instead."
+            ),
+        )
+    return file_digest(path)
+
+
 def _select_key(ctx: Ctx, receptor: dict[str, Any], shortlist_key: str) -> str:
     from spolia.core.hashing import select_key
     from spolia.core.provenance import package_version
@@ -35,6 +72,7 @@ def _select_key(ctx: Ctx, receptor: dict[str, Any], shortlist_key: str) -> str:
             "shortlist_size": cfg.shortlist_size,
             "max_poses_per_fragment": cfg.max_poses_per_fragment,
             "subpockets": cfg.subpockets,
+            "subpockets_digest": _subpockets_identity(ctx),
             "voxel_spacing": cfg.voxel_spacing,
             "top_k": cfg.top_k,
             "diversity_jaccard": cfg.diversity_jaccard,
@@ -48,6 +86,7 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
     from spolia.core import db
     from spolia.core.errors import PosesNotCached
     from spolia.core.hashing import digest
+    from spolia.docking.plan import plan_docks
     from spolia.select import pipeline
 
     cfg = ctx.config.select
@@ -65,21 +104,36 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
             details={"expected": str(db_path)},
         )
 
-    # The shortlist key stands in for the pose set: adding fragments
-    # invalidates selection, re-running over the same poses does not.
+    # Only the docks this configuration asks for are candidates. Reading every
+    # pose stored for the receptor and box let fragments from another library,
+    # or poses docked under other parameters, be selected and reported.
+    plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
+    scope = plan.dock_keys
+
     con = db.connect(db_path, read_only=True)
     try:
-        n_poses = db.count_poses(con, receptor_key=rk, box_key=bk)
-        n_docks = db.count_docks(con, receptor_key=rk, box_key=bk, status="ok")
+        n_poses = db.count_poses(con, receptor_key=rk, box_key=bk, dock_keys=scope)
+        n_docks = db.count_docks(
+            con, receptor_key=rk, box_key=bk, status="ok", dock_keys=scope
+        )
     finally:
         con.close()
     if n_poses == 0:
         raise PosesNotCached(
-            "The pose database holds no poses for this receptor and box.",
-            details={"receptor_key": rk, "box_key": bk, "docked": n_docks},
+            f"No cached poses for library {plan.library!r} with these dock parameters.",
+            details={
+                "receptor_key": rk,
+                "box_key": bk,
+                "library": plan.library,
+                "docked": n_docks,
+                "planned_docks": len(plan.docks),
+                "unprepared": len(plan.unprepared),
+            },
         )
 
-    shortlist_key = digest("poseset.v1", rk, bk, n_poses, n_docks)
+    # The shortlist key stands in for the pose set: adding fragments
+    # invalidates selection, re-running over the same poses does not.
+    shortlist_key = digest("poseset.v1", rk, bk, n_poses, n_docks, plan.identity())
     skey = _select_key(ctx, receptor, shortlist_key)
     out_dir = ctx.workdir.select_dir(skey)
     results_path = out_dir / "sets.json"
@@ -142,6 +196,7 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
             size=size,  # type: ignore[arg-type]
             compare=compare,
             bruteforce_budget=cfg.bruteforce_budget,
+            dock_keys=scope,
         )
     finally:
         con.close()
@@ -290,7 +345,11 @@ def _latest_sets(ctx: Ctx, select_key: str | None) -> Path | None:
     if not root.is_dir():
         return None
     if select_key:
-        candidate = root / select_key / "sets.json"
+        # Accept either the full cache key or the shortened directory name:
+        # ``run`` hands over the key the select stage reported, while a human
+        # passing --select-key reads the directory name off disk. ``short`` is
+        # idempotent on an already-short name.
+        candidate = ctx.workdir.select_dir(select_key) / "sets.json"
         return candidate if candidate.is_file() else None
     found = sorted(
         (p for p in root.glob("*/sets.json")),

@@ -29,16 +29,29 @@ from spolia.geometry import Pose
 from spolia.select.shortlist import group_by_subpocket
 
 #: Trials beyond which exhaustive enumeration stops being worth it.
-DEFAULT_BRUTEFORCE_BUDGET = 50_000
+#:
+#: Sized so that the common shape -- m=5 sub-pockets, k=3, --per-subpocket 16,
+#: plus a bucket of unassigned poses -- still fits, because a proof that leaves
+#: out 11% of the shortlist is not a proof. At roughly 0.8 ms a trial that is a
+#: minute or two of search, against hours of docking upstream.
+DEFAULT_BRUTEFORCE_BUDGET = 150_000
 
 
 @dataclass(slots=True)
 class LabelAssignment:
-    """One choice of which sub-pockets the k slots occupy."""
+    """One choice of which sub-pockets the k slots occupy.
+
+    ``fixed`` holds slots filled by poses that no sub-pocket claims. They are
+    enumerated here, as a combination, rather than given a rank axis: they all
+    come from the same bucket, so a per-slot axis would generate permutations
+    and duplicates of the same set.
+    """
 
     labels: tuple[int, ...]
     #: Candidate shortlist indices available to each slot, in rank order.
     buckets: tuple[tuple[int, ...], ...]
+    #: Shortlist indices this assignment pins, drawn from the unassigned pool.
+    fixed: tuple[int, ...] = ()
 
     @property
     def size(self) -> int:
@@ -59,6 +72,8 @@ class Space:
     per_subpocket: int
     #: Set when exclusivity does not apply and slots draw from one pool.
     pool: tuple[int, ...] = ()
+    #: Shortlisted poses that no sub-pocket claims, and so may fill any slot.
+    unlabelled_pool: int = 0
 
     @property
     def size(self) -> int:
@@ -83,6 +98,7 @@ class Space:
             "n_subpockets": self.n_subpockets,
             "per_subpocket": self.per_subpocket,
             "label_assignments": len(self.assignments) if self.exclusive else 0,
+            "unlabelled_pool": self.unlabelled_pool,
             "pool_size": len(self.pool),
             "space_size": self.size,
         }
@@ -108,22 +124,43 @@ def build_space(
     unlabelled = tuple(groups.get(-1, ()))
 
     if exclusive and len(labelled) >= set_size:
+        # Unassigned poses are legitimate members: exclusivity caps one pose
+        # per sub-pocket, and a pose no sub-pocket claims occupies none of
+        # them. Enumerating only the labelled buckets would let brute force
+        # report "proven" while a better feasible set went unexamined, which
+        # is worse than not searching it at all.
+        pool = tuple(unlabelled[:per_subpocket])
         assignments: list[LabelAssignment] = []
-        for combo in itertools.combinations(labelled, set_size):
-            # Trim here as well as in the shortlist. The budget decision in
-            # choose_sampler assumes the space is bounded by
-            # C(m, k) * per_subpocket**k, and that must hold whatever the
-            # caller passed in -- otherwise an untrimmed shortlist silently
-            # blows past the budget and the "exhaustive" claim is wrong.
-            buckets = tuple(tuple(groups[label][:per_subpocket]) for label in combo)
-            if all(buckets):
-                assignments.append(LabelAssignment(labels=combo, buckets=buckets))
+        for n_free in range(0, min(set_size, len(pool)) + 1):
+            n_labelled = set_size - n_free
+            if n_labelled > len(labelled):
+                continue
+            for free in itertools.combinations(pool, n_free):
+                for combo in itertools.combinations(labelled, n_labelled):
+                    # Trim here as well as in the shortlist. The budget
+                    # decision in choose_sampler assumes the space is bounded
+                    # by the per-bucket caps, and that must hold whatever the
+                    # caller passed in -- otherwise an untrimmed shortlist
+                    # silently blows past the budget and the "exhaustive"
+                    # claim is wrong.
+                    buckets = tuple(
+                        tuple(groups[label][:per_subpocket]) for label in combo
+                    )
+                    if all(buckets) or not combo:
+                        assignments.append(
+                            LabelAssignment(
+                                labels=combo + (-1,) * n_free,
+                                buckets=buckets,
+                                fixed=free,
+                            )
+                        )
         return Space(
             set_size=set_size,
             assignments=assignments,
             exclusive=True,
             n_subpockets=len(labelled),
             per_subpocket=per_subpocket,
+            unlabelled_pool=len(pool),
         )
 
     # Fewer sub-pockets than slots, or exclusivity disabled: one pool, searched
@@ -149,7 +186,7 @@ def decode(space: Space, params: dict[str, int]) -> tuple[int, ...]:
     """
     if space.exclusive:
         assignment = space.assignments[params["assignment"]]
-        out: list[int] = []
+        out: list[int] = list(assignment.fixed)
         for slot, bucket in enumerate(assignment.buckets):
             rank = params.get(f"r_{slot}", 0) % len(bucket)
             pick = bucket[rank]

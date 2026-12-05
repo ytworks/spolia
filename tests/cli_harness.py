@@ -47,45 +47,60 @@ def run(*argv: str) -> Result:
 
 
 def rekey_pose_cache(workdir: Path, library: str = "default") -> int:
-    """Point a recorded pose cache at this machine's prepared ligand PDBQTs.
+    """Rebind a recorded pose cache's keys to this workdir's configuration.
 
-    ``ligand_key`` hashes the installed rdkit/meeko versions, so the keys in
-    ``fixtures/cache/poses.sqlite`` only resolve on a machine with the exact
-    chem stack that recorded them. Any other version -- CI's, a
-    contributor's -- prepares the same molecule under a different key, and
-    everything that rebuilds a pose from its cached PDBQT then fails with
-    ``STAGE_NOT_READY``.
+    The coordinates in ``fixtures/cache/poses.sqlite`` are real Vina output,
+    but its ``ligand_key`` and ``dock_key`` values are not portable:
+    ``ligand_key`` hashes the installed rdkit/meeko versions, and ``dock_key``
+    hashes those plus the dock parameters. On any other machine -- CI's, a
+    contributor's -- the same molecule is keyed differently, so pose rebuilds
+    fail and the selection scope matches nothing.
 
-    Re-keying by InChIKey after ``library prepare`` keeps the fixture portable
-    without touching the product's cache semantics. Returns the rows updated.
+    Rebinding by InChIKey keeps the fixture usable everywhere without pinning
+    the chem stack or re-docking. Returns the number of dock rows rebound.
     """
     import sqlite3
 
-    from spolia.chem import manifest as manifest_mod
-    from spolia.chem.preparer import prep_params
     from spolia.config.models import SpoliaConfig
-    from spolia.core.hashing import ligand_key
     from spolia.core.paths import Workdir
-    from spolia.core.provenance import key_tool_versions
+    from spolia.docking.plan import plan_docks
 
-    cfg = SpoliaConfig()
     wd = Workdir.resolve(str(workdir))
-    entries = list(manifest_mod.read_manifest(wd.library_manifest(library)))
-    versions = key_tool_versions(ignore=cfg.project.ignore_tool_versions)
-    params = prep_params(cfg.library_prepare)
     con = sqlite3.connect(wd.db)
+    con.row_factory = sqlite3.Row
     try:
-        updated = 0
-        for entry in entries:
-            key = ligand_key(
-                inchikey=entry.fragment_id, prep_params=params, tool_versions=versions
+        scopes = con.execute(
+            "SELECT DISTINCT receptor_key, box_key FROM docks"
+        ).fetchall()
+        rebound = 0
+        for scope in scopes:
+            plan = plan_docks(
+                SpoliaConfig(),
+                wd,
+                receptor_key=scope["receptor_key"],
+                box_key=scope["box_key"],
+                library=library,
             )
-            cur = con.execute(
-                "UPDATE docks SET ligand_key=? WHERE fragment_id=? AND ligand_key<>?",
-                (key, entry.fragment_id, key),
-            )
-            updated += cur.rowcount
+            wanted = {d.fragment_id: d for d in plan.docks}
+            rows = con.execute(
+                "SELECT dock_key, fragment_id FROM docks"
+                " WHERE receptor_key=? AND box_key=?",
+                (scope["receptor_key"], scope["box_key"]),
+            ).fetchall()
+            for row in rows:
+                target = wanted.get(row["fragment_id"])
+                if target is None or target.dock_key == row["dock_key"]:
+                    continue
+                con.execute(
+                    "UPDATE poses SET dock_key=? WHERE dock_key=?",
+                    (target.dock_key, row["dock_key"]),
+                )
+                con.execute(
+                    "UPDATE docks SET dock_key=?, ligand_key=? WHERE dock_key=?",
+                    (target.dock_key, target.ligand_key, row["dock_key"]),
+                )
+                rebound += 1
         con.commit()
     finally:
         con.close()
-    return updated
+    return rebound

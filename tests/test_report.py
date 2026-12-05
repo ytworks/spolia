@@ -196,7 +196,7 @@ def test_coordinate_substitution_writes_in_order() -> None:
 @pytest.fixture
 def selected(workdir: Path, fixtures: Path) -> dict[str, str]:
     """A workdir with poses, a receptor and a completed selection."""
-    from tests.cli_harness import run
+    from tests.cli_harness import rekey_pose_cache, run
 
     cache = fixtures / "cache" / "poses.sqlite"
     if not cache.is_file():
@@ -224,6 +224,16 @@ def selected(workdir: Path, fixtures: Path) -> dict[str, str]:
         str(box["size"]["z"]),
         "--json",
     )
+    # Selection is scoped to a library: the manifest is what says which
+    # fragments the caller is asking about.
+    run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--json",
+    )
+    rekey_pose_cache(workdir)
     res = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
     assert res.exit_code == 0, res.stdout
     con = sqlite3.connect(cache)
@@ -356,3 +366,71 @@ def test_complex_pdb_holds_receptor_and_fragments(
     chains = {line[21] for line in text.splitlines() if line.startswith("HETATM")}
     assert len(chains) >= 2
     assert "NOT a predicted affinity" in text
+
+
+def test_report_describes_the_set_the_run_just_selected(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    """With a cached selection, "newest sets.json on disk" is not "the set this
+    run chose": re-running at an earlier set size returns 2 fragments from the
+    cache while the report still described the 3-fragment sets written later."""
+    import json as js
+
+    from tests.cli_harness import run
+
+    def run_slice(set_size: int) -> dict[str, object]:
+        config = workdir / f"k{set_size}.json"
+        config.write_text(
+            js.dumps(
+                {
+                    "schema_version": "1",
+                    "select": {"set_size": set_size, "per_subpocket": 8},
+                    "report": {"format": ["json"]},
+                }
+            )
+        )
+        res = run(
+            "run",
+            "--config",
+            str(config),
+            "--from",
+            "select",
+            "--to",
+            "report",
+            "--json",
+        )
+        assert res.exit_code == 0, res.stdout
+        stages = {s["stage"]: s for s in res.json["result"]["stages"]}
+        report = js.loads(Path(stages["report"]["result"]["written"][0]).read_text())
+        return {
+            "selected": stages["select"]["result"]["best"]["fragments"],
+            "reported": report["sets"][0]["fragments"],
+        }
+
+    import os
+
+    first = run_slice(2)
+    second = run_slice(3)
+    assert len(first["selected"]) == 2 and len(second["selected"]) == 3, (
+        "the fixture must support both sizes or the test cannot tell them apart"
+    )
+
+    # Make "newest on disk" unambiguously the wrong answer: in-process runs
+    # can finish inside one mtime tick, which would let the old behaviour pass
+    # by luck.
+    newest = max(
+        (workdir / "results" / "select").glob("*/sets.json"),
+        key=lambda p: len(js.loads(p.read_text())["sets"][0]["fragments"]),
+    )
+    future = newest.stat().st_mtime + 60
+    os.utime(newest, (future, future))
+
+    again = run_slice(2)
+    assert len(again["selected"]) == 2  # type: ignore[arg-type]
+    assert len(again["reported"]) == 2, (
+        "the report must describe this run's selection, not the newest file"
+    )
+    assert [f["fragment_id"] for f in again["reported"]] == [  # type: ignore[index]
+        f["fragment_id"]
+        for f in again["selected"]  # type: ignore[index]
+    ]

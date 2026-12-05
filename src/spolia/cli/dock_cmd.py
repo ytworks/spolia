@@ -10,16 +10,9 @@ from typing import Any
 from spolia.cli.common import Ctx
 from spolia.core.envelope import CacheInfo, Counts, Envelope, Status
 from spolia.core.exitcodes import Exit
+from spolia.docking.plan import KEY_PARAMS
 
-#: Dock parameters that enter ``dock_key``.
-KEY_PARAMS = (
-    "engine",
-    "score_fn",
-    "exhaustiveness",
-    "num_modes",
-    "energy_range",
-    "min_rmsd",
-)
+__all__ = ["KEY_PARAMS", "run_body"]
 
 
 def _resolve_receptor(ctx: Ctx) -> dict[str, Any]:
@@ -100,16 +93,14 @@ def _shard_filter(shard: str | None, keys: list[str]) -> list[str]:
 
 
 def run_body(ctx: Ctx) -> Envelope:
-    from spolia.chem import manifest
-    from spolia.chem.preparer import prep_params
     from spolia.core import db
-    from spolia.core.errors import LibraryNotPrepared, StageNotReady
+    from spolia.core.errors import StageNotReady
     from spolia.core.hashing import dock_key as make_dock_key
-    from spolia.core.hashing import ligand_key
     from spolia.core.parallel import pin_threads, resolve_jobs
-    from spolia.core.provenance import key_tool_versions, package_version
+    from spolia.core.provenance import package_version
     from spolia.core.runid import host_label
     from spolia.docking import maps
+    from spolia.docking.plan import plan_docks
     from spolia.docking.pool import run_pool
     from spolia.docking.worker import DockTask, WorkerConfig
 
@@ -122,56 +113,22 @@ def run_body(ctx: Ctx) -> Envelope:
     center = tuple(box.get("center") or (0.0, 0.0, 0.0))
     size = tuple(box.get("size") or (0.0, 0.0, 0.0))
 
-    library = cfg.library if cfg.library != "default" else ctx.config.library_import.name
-    manifest_path = ctx.workdir.library_manifest(library)
-    if not manifest_path.is_file():
-        raise StageNotReady(
-            f"Library {library!r} has not been imported.",
-            details={
-                "library": library,
-                "required_command": f"spolia library import --name {library} --json",
-            },
-            hint=f"Run: spolia library import --input <file.sdf> --name {library} --json",
-        )
-
-    entries = list(manifest.read_manifest(manifest_path))
-    if not entries:
-        raise LibraryNotPrepared(
-            f"Library {library!r} has an empty manifest.",
-            details={"library": library},
-        )
-
-    tool_versions = key_tool_versions(ignore=ctx.config.project.ignore_tool_versions)
-    lprep = prep_params(ctx.config.library_prepare)
-    dock_params = {k: getattr(cfg, k) for k in KEY_PARAMS}
+    plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
+    library = plan.library
+    tool_versions = plan.tool_versions
+    dock_params = plan.dock_params
     run_salt = str(ctx.config.project.seed)
-
-    # Build the full task list, skipping fragments with no prepared ligand.
-    planned: list[tuple[str, str, str, Path]] = []
-    unprepared: list[str] = []
-    for entry in entries:
-        lk = ligand_key(
-            inchikey=entry.fragment_id, prep_params=lprep, tool_versions=tool_versions
-        )
-        pdbqt = ctx.workdir.ligand_pdbqt(lk)
-        if not pdbqt.is_file():
-            unprepared.append(entry.fragment_id)
-            continue
-        dk = make_dock_key(
-            receptor_key=rk,
-            box_key=bk,
-            ligand_key=lk,
-            dock_params=dock_params,
-            tool_versions=tool_versions,
-        )
-        planned.append((entry.fragment_id, lk, dk, pdbqt))
+    planned: list[tuple[str, str, str, Path]] = [
+        (d.fragment_id, d.ligand_key, d.dock_key, d.pdbqt) for d in plan.prepared_docks
+    ]
+    unprepared = list(plan.unprepared)
 
     if not planned:
         raise StageNotReady(
             f"No prepared ligands found for library {library!r}.",
             details={
                 "library": library,
-                "manifest_rows": len(entries),
+                "manifest_rows": plan.manifest_rows,
                 "unprepared": len(unprepared),
                 "required_command": f"spolia library prepare --library {library} --json",
             },

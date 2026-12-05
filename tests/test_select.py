@@ -548,10 +548,14 @@ def test_pair_pipeline_actually_skips_work(
     assert stats["computed_exact"] < stats["pairs_total"]
 
 
-def test_select_cli_end_to_end_offline(
-    workdir: Path, fixtures: Path, recorded: dict[str, str]
-) -> None:
-    from tests.cli_harness import run
+def _scoped_workdir(workdir: Path, fixtures: Path) -> None:
+    """Prepare a receptor and a library in a workdir holding recorded poses.
+
+    ``select`` is scoped to a library, so the manifest has to be there: that
+    is what says which fragments the caller is asking about. The recorded
+    cache's keys are then rebound to this machine's configuration.
+    """
+    from tests.cli_harness import rekey_pose_cache, run
 
     box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
     res = run(
@@ -574,6 +578,23 @@ def test_select_cli_end_to_end_offline(
         "--json",
     )
     assert res.exit_code == 0, res.stdout
+    res = run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--json",
+    )
+    assert res.exit_code == 0, res.stdout
+    rekey_pose_cache(workdir)
+
+
+def test_select_cli_end_to_end_offline(
+    workdir: Path, fixtures: Path, recorded: dict[str, str]
+) -> None:
+    from tests.cli_harness import run
+
+    _scoped_workdir(workdir, fixtures)
 
     out = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
     assert out.exit_code == 0, out.stdout
@@ -591,26 +612,7 @@ def test_select_is_cached_on_a_second_run(
 ) -> None:
     from tests.cli_harness import run
 
-    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
-    run(
-        "receptor",
-        "prepare",
-        "--pdb",
-        str(fixtures / "receptor" / "pocket.pdb"),
-        "--center-x",
-        str(box["center"]["x"]),
-        "--center-y",
-        str(box["center"]["y"]),
-        "--center-z",
-        str(box["center"]["z"]),
-        "--size-x",
-        str(box["size"]["x"]),
-        "--size-y",
-        str(box["size"]["y"]),
-        "--size-z",
-        str(box["size"]["z"]),
-        "--json",
-    )
+    _scoped_workdir(workdir, fixtures)
     first = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
     assert first.json["status"] == "ok"
     second = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
@@ -624,26 +626,7 @@ def test_changing_a_scoring_weight_reruns_selection(
     """Stage B parameters must not touch the docking cache, but must re-select."""
     from tests.cli_harness import run
 
-    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
-    run(
-        "receptor",
-        "prepare",
-        "--pdb",
-        str(fixtures / "receptor" / "pocket.pdb"),
-        "--center-x",
-        str(box["center"]["x"]),
-        "--center-y",
-        str(box["center"]["y"]),
-        "--center-z",
-        str(box["center"]["z"]),
-        "--size-x",
-        str(box["size"]["x"]),
-        "--size-y",
-        str(box["size"]["y"]),
-        "--size-z",
-        str(box["size"]["z"]),
-        "--json",
-    )
+    _scoped_workdir(workdir, fixtures)
     base = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
     changed = run(
         "select",
@@ -668,26 +651,7 @@ def test_impossible_set_size_names_the_largest_that_works(
 
     from spolia.core.exitcodes import Exit
 
-    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
-    run(
-        "receptor",
-        "prepare",
-        "--pdb",
-        str(fixtures / "receptor" / "pocket.pdb"),
-        "--center-x",
-        str(box["center"]["x"]),
-        "--center-y",
-        str(box["center"]["y"]),
-        "--center-z",
-        str(box["center"]["z"]),
-        "--size-x",
-        str(box["size"]["x"]),
-        "--size-y",
-        str(box["size"]["y"]),
-        "--size-z",
-        str(box["size"]["z"]),
-        "--json",
-    )
+    _scoped_workdir(workdir, fixtures)
     res = run("select", "run", "--set-size", "8", "--min-centroid-dist", "25", "--json")
     assert res.exit_code == int(Exit.NO_RESULTS)
     err = res.json["error"]
@@ -702,26 +666,7 @@ def test_select_show_and_ls(
 ) -> None:
     from tests.cli_harness import run
 
-    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
-    run(
-        "receptor",
-        "prepare",
-        "--pdb",
-        str(fixtures / "receptor" / "pocket.pdb"),
-        "--center-x",
-        str(box["center"]["x"]),
-        "--center-y",
-        str(box["center"]["y"]),
-        "--center-z",
-        str(box["center"]["z"]),
-        "--size-x",
-        str(box["size"]["x"]),
-        "--size-y",
-        str(box["size"]["y"]),
-        "--size-z",
-        str(box["size"]["z"]),
-        "--json",
-    )
+    _scoped_workdir(workdir, fixtures)
     run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
 
     listed = run("select", "ls", "--json").json["result"]["selections"]
@@ -780,7 +725,6 @@ def test_receptor_route_resolves_more_regions_than_pose_clustering(
 ) -> None:
     """The reason the receptor route is the default, measured on the fixture."""
     import numpy as np
-    from tests.cli_harness import run
 
     from spolia.select.pipeline import receptor_heavy_atoms
     from spolia.subpockets import from_receptor
@@ -789,26 +733,7 @@ def test_receptor_route_resolves_more_regions_than_pose_clustering(
     centre = (box["center"]["x"], box["center"]["y"], box["center"]["z"])
     size = (box["size"]["x"], box["size"]["y"], box["size"]["z"])
 
-    res = run(
-        "receptor",
-        "prepare",
-        "--pdb",
-        str(fixtures / "receptor" / "pocket.pdb"),
-        "--center-x",
-        str(centre[0]),
-        "--center-y",
-        str(centre[1]),
-        "--center-z",
-        str(centre[2]),
-        "--size-x",
-        str(size[0]),
-        "--size-y",
-        str(size[1]),
-        "--size-z",
-        str(size[2]),
-        "--json",
-    )
-    assert res.exit_code == 0
+    _scoped_workdir(workdir, fixtures)
     pdbqt = next((workdir / "cache" / "receptors").rglob("receptor.pdbqt"))
 
     from_cavity = from_receptor(
@@ -818,3 +743,120 @@ def test_receptor_route_resolves_more_regions_than_pose_clustering(
     # And every lobe is fragment-scale, not one cleft-sized blob.
     assert max(from_cavity.radii) < 12.0
     assert isinstance(np.asarray(from_cavity.centres), np.ndarray)
+
+
+def _labelled(labels: list[int], inters: list[float]) -> list[Pose]:
+    """One pose per label, far enough apart that every pair is feasible."""
+    poses: list[Pose] = []
+    for index, (label, inter) in enumerate(zip(labels, inters, strict=True)):
+        base = np.array([index * 12.0, 0.0, 0.0])
+        heavy = (base + np.linspace(0, 1, 27).reshape(9, 3)).astype(np.float32)
+        centroid = heavy.mean(axis=0)
+        poses.append(
+            Pose(
+                pose_uid=index,
+                dock_key=f"d{index}",
+                fragment_id=f"F{index}",
+                mode_index=0,
+                inter=inter,
+                total=inter,
+                vinardo=None,
+                heavy_coords=heavy,
+                centroid=centroid.astype(np.float32),
+                radius_max=float(np.linalg.norm(heavy - centroid, axis=1).max()),
+                in_pocket=1.0,
+                subpocket=label,
+            )
+        )
+    return poses
+
+
+def test_enumeration_covers_poses_no_subpocket_claims() -> None:
+    """The reviewer's case: a pose labelled -1 belongs to no sub-pocket, so
+    exclusivity does not exclude it, and the scorer accepts it. Enumerating
+    only the labelled buckets would report ``proven`` for a set that is not
+    the best feasible one -- a wrong answer dressed as a proof."""
+    poses = _labelled([0, 1, -1], [-5.0, -5.0, -9.0])
+    scorer = _scorer(poses, set_size=2, n_sub=2)
+    space = build_space(poses, set_size=2, exclusive=True, per_subpocket=16)
+
+    truth = _brute_truth(scorer, len(poses), 2)
+    assert truth is not None
+    scored = [
+        scorer.score_set(decode(space, params)) for params in enumerate_points(space)
+    ]
+    feasible = [s for s in scored if s.feasible]
+    assert feasible, "every enumerated point was rejected"
+    best = max(feasible, key=lambda s: s.total)
+    assert best.total == pytest.approx(truth.total)
+    # The unassigned pose is the strongest one here, so a correct enumeration
+    # must actually reach it rather than merely tie on score.
+    assert 2 in set(best.members)
+
+
+def test_space_size_still_counts_every_enumerated_point() -> None:
+    """``choose_sampler`` decides a proof is affordable from ``size``, so size
+    and enumeration must not drift apart once unassigned slots exist."""
+    poses = _labelled([0, 1, 2, -1, -1], [-5.0, -5.5, -6.0, -6.5, -7.0])
+    for set_size in (2, 3):
+        space = build_space(poses, set_size=set_size, exclusive=True, per_subpocket=16)
+        points = list(enumerate_points(space))
+        assert space.size == len(points)
+        decoded = {decode(space, p) for p in points}
+        assert all(len(set(c)) == set_size for c in decoded)
+
+
+def test_editing_the_subpocket_file_reruns_selection(
+    workdir: Path, fixtures: Path, recorded: dict[str, str]
+) -> None:
+    """``--subpockets file`` puts the definition in a file the caller edits in
+    place. Hashing only the mode meant moving a sphere returned the previous
+    answer, computed against the old spheres."""
+    from tests.cli_harness import run
+
+    _scoped_workdir(workdir, fixtures)
+    spheres = workdir / "spheres.json"
+
+    def write(radius: float) -> None:
+        spheres.write_text(
+            json.dumps(
+                {
+                    "method": "file",
+                    "spheres": [
+                        {"label": 1, "center": [14.4, 49.3, 17.9], "radius": radius},
+                        {"label": 2, "center": [15.4, 57.6, 12.7], "radius": radius},
+                        {"label": 3, "center": [15.0, 53.4, 15.5], "radius": radius},
+                    ],
+                }
+            )
+        )
+
+    def select() -> Any:
+        return run(
+            "select",
+            "run",
+            "--set-size",
+            "2",
+            "--per-subpocket",
+            "8",
+            "--subpockets",
+            "file",
+            "--subpockets-file",
+            str(spheres),
+            "--json",
+        )
+
+    write(6.0)
+    first = select()
+    assert first.exit_code == 0, first.stdout
+    assert first.json["status"] == "ok"
+    key = first.json["cache"]["key"]
+
+    cached = select()
+    assert cached.json["status"] == "noop", "unchanged input must not recompute"
+
+    write(9.0)
+    edited = select()
+    assert edited.exit_code == 0, edited.stdout
+    assert edited.json["cache"]["key"] != key
+    assert edited.json["status"] == "ok", "an edited definition must recompute"

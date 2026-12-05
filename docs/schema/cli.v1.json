@@ -9098,7 +9098,7 @@
           "additionalProperties": false,
           "properties": {
             "bruteforce_budget": {
-              "default": 50000,
+              "default": 150000,
               "description": "Trials below which 'auto' chooses exhaustive search over a surrogate. Exhaustive search is the only route to a proof.",
               "minimum": 1,
               "title": "Bruteforce Budget",

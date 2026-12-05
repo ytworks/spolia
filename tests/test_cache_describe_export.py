@@ -366,3 +366,71 @@ def test_ignore_tool_versions_warns_on_every_envelope(workdir: Path) -> None:
     assert "TOOL_VERSION_MISMATCH" in codes
     plain = run("version", "--json")
     assert "TOOL_VERSION_MISMATCH" not in {w["code"] for w in plain.json["warnings"]}
+
+
+def test_selection_only_considers_the_requested_library(
+    workdir: Path, fixtures: Path
+) -> None:
+    """The pose database is keyed by receptor and box, not by library. Reading
+    it unscoped let ``select`` return fragments the caller had not imported --
+    a successful command whose answer is about other molecules entirely."""
+    import sqlite3 as sq
+
+    from tests.cli_harness import rekey_pose_cache
+
+    from spolia.core.exitcodes import Exit
+
+    cache = fixtures / "cache" / "poses.sqlite"
+    if not cache.is_file():
+        pytest.skip("recorded pose cache fixture is absent")
+    (workdir / "db").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(cache, workdir / "db" / "spolia.sqlite")
+
+    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    assert (
+        run(
+            "receptor",
+            "prepare",
+            "--pdb",
+            str(fixtures / "receptor" / "pocket.pdb"),
+            "--center-x",
+            str(box["center"]["x"]),
+            "--center-y",
+            str(box["center"]["y"]),
+            "--center-z",
+            str(box["center"]["z"]),
+            "--size-x",
+            str(box["size"]["x"]),
+            "--size-y",
+            str(box["size"]["y"]),
+            "--size-z",
+            str(box["size"]["z"]),
+            "--json",
+        ).exit_code
+        == 0
+    )
+
+    # One molecule, which happens to be in the pose database.
+    lines = [
+        ln
+        for ln in (fixtures / "library" / "fragments40.smi").read_text().splitlines()
+        if ln.strip() and not ln.startswith("#")
+    ]
+    one = workdir / "one.smi"
+    one.write_text(lines[0] + "\n")
+    assert run("library", "import", "--input", str(one), "--json").exit_code == 0
+    rekey_pose_cache(workdir)
+
+    res = run("select", "run", "--set-size", "3", "--json")
+    con = sq.connect(workdir / "db" / "spolia.sqlite")
+    try:
+        in_db = con.execute("SELECT COUNT(*) FROM docks").fetchone()[0]
+    finally:
+        con.close()
+    assert in_db >= 30, "the fixture should hold many more fragments than the library"
+
+    # Three fragments cannot come from a one-fragment library, so the only
+    # correct outcomes are "no poses in scope" or "no feasible set" -- never a
+    # set of molecules the caller never asked about.
+    assert res.exit_code in {int(Exit.PRECONDITION), int(Exit.NO_RESULTS)}, res.stdout
+    assert not res.json.get("result", {}).get("sets")

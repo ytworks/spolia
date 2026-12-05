@@ -67,7 +67,35 @@ def _slice(from_stage: str, to_stage: str, skip: set[str]) -> list[str]:
     return [s for s in STAGES[start : stop + 1] if s not in skip]
 
 
-def _body_for(stage: str) -> Any:
+def _dependents(stage: str) -> set[str]:
+    """Stages that cannot run because ``stage`` did not provide its outputs.
+
+    Computed transitively from the same requires/provides DAG ``spolia schema``
+    publishes, so ``--stop-on never`` can continue with the stages that are
+    genuinely independent instead of stopping at the first failure.
+    """
+    from spolia.schema.build import STAGES as META
+
+    by_name = {s["name"]: s for s in META}
+    failed = by_name.get(stage)
+    if failed is None:
+        return set()
+    missing = set(failed["provides"])
+    blocked = {stage}
+    changed = True
+    while changed:
+        changed = False
+        for meta in META:
+            if meta["name"] in blocked:
+                continue
+            if set(meta["requires"]) & missing:
+                blocked.add(meta["name"])
+                missing |= set(meta["provides"])
+                changed = True
+    return blocked - {stage}
+
+
+def _body_for(stage: str, handoff: dict[str, Any]) -> Any:
     """The stage implementation, imported lazily to keep startup fast."""
     if stage == "library-import":
         from spolia.cli.library_cmd import import_body
@@ -98,7 +126,10 @@ def _body_for(stage: str) -> Any:
             formats=cfg_formats,
             out_dir=None,
             top_k=None,
-            select_key=None,
+            # The set the select stage just chose, not whichever sets.json is
+            # newest on disk: with a cached selection those differ, and the
+            # report then described a different set from the one returned.
+            select_key=handoff.get("select_key"),
             title=None,
             include_poses=ctx.config.report.include_poses,
             embed_images=ctx.config.report.embed_images,
@@ -133,12 +164,25 @@ def run_body(
         return env
 
     outcomes: list[StageOutcome] = []
+    handoff: dict[str, Any] = {}
+    blocked: dict[str, str] = {}
     ok = failed = 0
     for stage in planned:
+        if stage in blocked:
+            outcomes.append(
+                StageOutcome(
+                    name=stage,
+                    status="skipped",
+                    exit_code=0,
+                    result={"reason": blocked[stage]},
+                )
+            )
+            ctx.log(f"==> {stage}: skipped ({blocked[stage]})", level=0)
+            continue
         ctx.log(f"==> {stage}", level=0)
         stage_ctx = _stage_ctx(ctx, stage, forced)
         try:
-            stage_env = _body_for(stage)(stage_ctx)
+            stage_env = _body_for(stage, handoff)(stage_ctx)
             stage_env.finish()
             payload = stage_env.to_dict()
             outcomes.append(
@@ -154,10 +198,14 @@ def run_body(
                 env.warn(warning.code, warning.message, warning.hint, warning.count)
             if int(payload.get("exit_code", 0)) == 0:
                 ok += 1
+                if stage == "select" and stage_env.cache is not None:
+                    handoff["select_key"] = stage_env.cache.key
             else:
                 failed += 1
                 if stop_on == "error":
                     break
+                for name in _dependents(stage):
+                    blocked.setdefault(name, f"{stage} did not complete")
         except SpoliaError as exc:
             outcomes.append(
                 StageOutcome(
@@ -168,24 +216,28 @@ def run_body(
                 )
             )
             failed += 1
-            if stop_on == "error":
-                # The stage's own error is the useful one, so it is surfaced as
-                # the run's error rather than a generic "a stage failed".
-                env.error = {
-                    **exc.to_dict(),
-                    "details": {
-                        **exc.details,
-                        "stage": stage,
-                        "stages_completed": [o.name for o in outcomes[:-1]],
-                        "stages_remaining": planned[planned.index(stage) + 1 :],
-                    },
-                }
-                env.status = Status.ERROR
-                env.exit_code = exc.exit_code
-                env.partial_result = {"stages": [o.to_dict() for o in outcomes]}
-                env.suggest("spolia status --json", "See which stages completed.")
-                return env
-            break
+            if stop_on != "error":
+                # --stop-on never means "do what is still possible", so only
+                # the stages that needed this one's outputs are skipped.
+                for name in _dependents(stage):
+                    blocked.setdefault(name, f"{stage} failed")
+                continue
+            # The stage's own error is the useful one, so it is surfaced as
+            # the run's error rather than a generic "a stage failed".
+            env.error = {
+                **exc.to_dict(),
+                "details": {
+                    **exc.details,
+                    "stage": stage,
+                    "stages_completed": [o.name for o in outcomes[:-1]],
+                    "stages_remaining": planned[planned.index(stage) + 1 :],
+                },
+            }
+            env.status = Status.ERROR
+            env.exit_code = exc.exit_code
+            env.partial_result = {"stages": [o.to_dict() for o in outcomes]}
+            env.suggest("spolia status --json", "See which stages completed.")
+            return env
 
     env.counts = Counts(total=len(planned), done=ok, failed=failed)
     env.result = {

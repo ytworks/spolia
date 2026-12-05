@@ -301,7 +301,7 @@ class SelectConfig(_Base):
         ),
     )
     bruteforce_budget: int = Field(
-        50_000,
+        150_000,
         ge=1,
         description=(
             "Trials below which 'auto' chooses exhaustive search over a "

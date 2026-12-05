@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -323,25 +323,55 @@ def delete_poses(con: sqlite3.Connection, dock_key: str) -> None:
     con.execute("DELETE FROM poses WHERE dock_key=?", (dock_key,))
 
 
+def _scope(
+    dock_keys: Collection[str] | None, args: list[Any], column: str = "dock_key"
+) -> str:
+    """An optional ``dock_key`` restriction, as SQL plus bound arguments.
+
+    Every read that feeds selection or status must be able to say *which*
+    docks it means: "all poses for this receptor and box" silently mixes in
+    other libraries and other dock parameters.
+    """
+    if dock_keys is None:
+        return ""
+    keys = sorted(dock_keys)
+    if not keys:
+        return " AND 0"
+    args.extend(keys)
+    return f" AND {column} IN ({','.join('?' * len(keys))})"
+
+
 def count_docks(
-    con: sqlite3.Connection, *, receptor_key: str, box_key: str, status: str | None = None
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    status: str | None = None,
+    dock_keys: Collection[str] | None = None,
 ) -> int:
     sql = "SELECT COUNT(*) AS n FROM docks WHERE receptor_key=? AND box_key=?"
     args: list[Any] = [receptor_key, box_key]
     if status:
         sql += " AND status=?"
         args.append(status)
+    sql += _scope(dock_keys, args)
     return int(con.execute(sql, args).fetchone()["n"])
 
 
-def count_poses(con: sqlite3.Connection, *, receptor_key: str, box_key: str) -> int:
-    return int(
-        con.execute(
-            "SELECT COUNT(*) AS n FROM poses p JOIN docks d USING(dock_key)"
-            " WHERE d.receptor_key=? AND d.box_key=?",
-            (receptor_key, box_key),
-        ).fetchone()["n"]
+def count_poses(
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    dock_keys: Collection[str] | None = None,
+) -> int:
+    args: list[Any] = [receptor_key, box_key]
+    sql = (
+        "SELECT COUNT(*) AS n FROM poses p JOIN docks d USING(dock_key)"
+        " WHERE d.receptor_key=? AND d.box_key=?"
     )
+    sql += _scope(dock_keys, args, "d.dock_key")
+    return int(con.execute(sql, args).fetchone()["n"])
 
 
 def score_summary(
@@ -398,11 +428,16 @@ def list_docks(
 
 
 def load_poses(
-    con: sqlite3.Connection, *, receptor_key: str, box_key: str
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    dock_keys: Collection[str] | None = None,
 ) -> Iterator[sqlite3.Row]:
-    yield from con.execute(
+    args: list[Any] = [receptor_key, box_key]
+    sql = (
         "SELECT p.*, d.fragment_id FROM poses p JOIN docks d USING(dock_key)"
         " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
-        " ORDER BY p.inter ASC",
-        (receptor_key, box_key),
     )
+    sql += _scope(dock_keys, args, "d.dock_key")
+    yield from con.execute(sql + " ORDER BY p.inter ASC", args)

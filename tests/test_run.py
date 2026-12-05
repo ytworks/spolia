@@ -71,9 +71,23 @@ def test_a_failing_stage_surfaces_its_own_error(workdir: Path) -> None:
 
 
 def test_stop_on_never_keeps_going(workdir: Path) -> None:
+    """ "Never stop" has to mean more than "do not raise".
+
+    receptor-prepare requires nothing from library-import, so it must still be
+    attempted; only the stages that needed the failed stage's outputs are
+    skipped, and each says so rather than vanishing from the report."""
     res = run("run", "--stop-on", "never", "--json")
     # Still a failure overall, but it did not raise out of the first stage.
     assert res.json["status"] in {"partial", "error"}
+    stages = {s["stage"]: s for s in res.json["result"]["stages"]}
+    assert set(stages) == set(STAGES), "every planned stage must be accounted for"
+    assert stages["library-import"]["status"] == "error"
+    assert stages["receptor-prepare"]["status"] == "error", (
+        "independent of the failed stage, so it must have been attempted"
+    )
+    for dependent in ("library-prepare", "dock", "select", "report"):
+        assert stages[dependent]["status"] == "skipped"
+        assert stages[dependent]["result"]["reason"]
 
 
 def test_run_from_config_executes_the_whole_pipeline(
