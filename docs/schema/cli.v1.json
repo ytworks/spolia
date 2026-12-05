@@ -3501,6 +3501,928 @@
       "summary": "Dump the machine-readable capability description of this CLI."
     },
     {
+      "command": "spolia select ls",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": 25,
+          "help": "Selections to list.",
+          "name": "--limit",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "select",
+        "ls"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "List selection runs recorded in this workdir."
+    },
+    {
+      "command": "spolia select run",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Space size below which 'auto' searches exhaustively.",
+          "name": "--bruteforce-budget",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Interpenetration distance in Angstrom. 3.0, not 4.0 -- see docs.",
+          "name": "--clash-cutoff",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "hard",
+            "soft"
+          ],
+          "help": "'soft' lets a penalized overlap through when nothing else is feasible.",
+          "name": "--clash-mode",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Also run random search as a control and report the gap.",
+          "name": "--compare",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Sets sharing more than this fraction of fragments are duplicates.",
+          "name": "--diversity-jaccard",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "0 = raw affinity, 1 = pure ligand efficiency, 0.5 = default blend.",
+          "name": "--le-blend",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Bridgeability reward.",
+          "name": "--link-weight",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "off",
+            "soft",
+            "hard"
+          ],
+          "help": "'hard' can easily return nothing, so the default is 'soft'.",
+          "name": "--linkable",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Reject poses weaker than this.",
+          "name": "--max-affinity",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Clashes above this are a hard conflict.",
+          "name": "--max-clashes",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Cap the implied linked size; 0 = off but always reported.",
+          "name": "--max-linked-hac",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Stops one fragment owning a sub-pocket bucket.",
+          "name": "--max-poses-per-fragment",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Per-pair merge reward (merge mode).",
+          "name": "--merge-bonus",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Minimum pose centroid separation.",
+          "name": "--min-centroid-dist",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Minimum fraction of heavy atoms inside the box.",
+          "name": "--min-in-pocket-frac",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "link",
+            "merge"
+          ],
+          "help": "'link' forbids overlap; 'merge' rewards interdigitating shells.",
+          "name": "--mode",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Soft clash weight.",
+          "name": "--overlap-penalty",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Poses kept per sub-pocket. Lower keeps exhaustive search reachable.",
+          "name": "--per-subpocket",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "auto",
+            "bruteforce",
+            "tpe",
+            "nsga2",
+            "random"
+          ],
+          "help": "Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget.",
+          "name": "--sampler",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Fragments per set (3-5). Fixed by you, not optimized.",
+          "name": "--set-size",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Hard cap on shortlist size.",
+          "name": "--shortlist-size",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "At most one fragment per sub-pocket.",
+          "name": "--subpocket-exclusive",
+          "negation": [
+            "--no-subpocket-exclusive"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Distinct sub-pocket reward.",
+          "name": "--subpocket-weight",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "receptor",
+            "poses",
+            "file"
+          ],
+          "help": "How sub-pockets are defined. 'receptor' avoids the circularity of 'poses'.",
+          "name": "--subpockets",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "JSON spheres for --subpockets file.",
+          "name": "--subpockets-file",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Diverse sets to return; never just one.",
+          "name": "--top-k",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Trial budget for non-exhaustive samplers.",
+          "name": "--trials",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Grid pitch in Angstrom.",
+          "name": "--voxel-spacing",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "select",
+        "run"
+      ],
+      "provides": [
+        "sets_selected"
+      ],
+      "requires": [
+        "poses_cached",
+        "subpockets_defined"
+      ],
+      "stage": "select",
+      "summary": "Find the best k-fragment sets from the cached poses."
+    },
+    {
+      "command": "spolia select show",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": 1,
+          "help": "Which set to show, 1 = best.",
+          "name": "--rank",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "A specific selection run.",
+          "name": "--select-key",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "select",
+        "show"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Show one fragment set in full."
+    },
+    {
       "command": "spolia status",
       "idempotent": true,
       "long_running": false,
@@ -4780,20 +5702,16 @@
         "SelectConfig": {
           "additionalProperties": false,
           "properties": {
-            "baseline": {
-              "default": true,
-              "description": "Always run beam alongside for reference.",
-              "title": "Baseline",
-              "type": "boolean"
-            },
-            "beam_width": {
-              "default": 500,
+            "bruteforce_budget": {
+              "default": 50000,
+              "description": "Trials below which 'auto' chooses exhaustive search over a surrogate. Exhaustive search is the only route to a proof.",
               "minimum": 1,
-              "title": "Beam Width",
+              "title": "Bruteforce Budget",
               "type": "integer"
             },
             "compare": {
               "default": false,
+              "description": "Also run random search on the same shortlist. TPE has been measured scoring identically to random on this problem shape, so the control is the only way to know.",
               "title": "Compare",
               "type": "boolean"
             },
@@ -4806,11 +5724,6 @@
               "minimum": 0,
               "title": "Diversity Jaccard",
               "type": "number"
-            },
-            "exact": {
-              "default": false,
-              "title": "Exact",
-              "type": "boolean"
             },
             "max_poses_per_fragment": {
               "default": 3,
@@ -4833,31 +5746,22 @@
               "title": "N Startup Trials",
               "type": "integer"
             },
-            "optimizer": {
-              "default": "beam",
-              "enum": [
-                "beam",
-                "ilp",
-                "optuna",
-                "random",
-                "bruteforce"
-              ],
-              "title": "Optimizer",
-              "type": "string"
-            },
             "per_subpocket": {
-              "default": 64,
+              "default": 16,
+              "description": "Poses kept per sub-pocket. 16 (not 64) keeps the encoded space inside --bruteforce-budget so optimality can be proven; raising it searches wider but forfeits the proof.",
               "minimum": 1,
               "title": "Per Subpocket",
               "type": "integer"
             },
             "sampler": {
-              "default": "tpe",
+              "default": "auto",
+              "description": "Optuna sampler. 'auto' computes the encoded space size and picks 'bruteforce' when it fits --bruteforce-budget, which proves optimality within the shortlist, else 'tpe'.",
               "enum": [
+                "auto",
+                "bruteforce",
                 "tpe",
                 "nsga2",
-                "random",
-                "bruteforce"
+                "random"
               ],
               "title": "Sampler",
               "type": "string"

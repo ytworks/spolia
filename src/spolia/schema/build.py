@@ -161,7 +161,6 @@ _CACHE_KEY_OPTIONS: dict[str, frozenset[str]] = {
         {
             "set_size",
             "mode",
-            "optimizer",
             "sampler",
             "beam_width",
             "exact",

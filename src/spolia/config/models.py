@@ -13,8 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Engine = Literal["bindings", "binary"]
 Mode = Literal["link", "merge"]
-Optimizer = Literal["beam", "ilp", "optuna", "random", "bruteforce"]
-Sampler = Literal["tpe", "nsga2", "random", "bruteforce"]
+Sampler = Literal["auto", "bruteforce", "tpe", "nsga2", "random"]
 ScoreFn = Literal["vina", "vinardo", "consensus"]
 Subpockets = Literal["receptor", "poses", "file"]
 ClashMode = Literal["hard", "soft"]
@@ -293,16 +292,42 @@ class SelectConfig(_Base):
     set_size: int = Field(3, ge=2, le=8)
     set_size_max: int | None = Field(None, ge=2, le=8)
     mode: Mode = "link"
-    optimizer: Optimizer = "beam"
-    sampler: Sampler = "tpe"
-    baseline: bool = Field(True, description="Always run beam alongside for reference.")
-    compare: bool = False
-    beam_width: int = Field(500, ge=1)
-    exact: bool = False
+    sampler: Sampler = Field(
+        "auto",
+        description=(
+            "Optuna sampler. 'auto' computes the encoded space size and picks "
+            "'bruteforce' when it fits --bruteforce-budget, which proves "
+            "optimality within the shortlist, else 'tpe'."
+        ),
+    )
+    bruteforce_budget: int = Field(
+        50_000,
+        ge=1,
+        description=(
+            "Trials below which 'auto' chooses exhaustive search over a "
+            "surrogate. Exhaustive search is the only route to a proof."
+        ),
+    )
+    compare: bool = Field(
+        False,
+        description=(
+            "Also run random search on the same shortlist. TPE has been "
+            "measured scoring identically to random on this problem shape, so "
+            "the control is the only way to know."
+        ),
+    )
     trials: int = Field(2000, ge=1)
     n_startup_trials: int = Field(100, ge=1)
     shortlist_size: int = Field(512, ge=8, le=8192)
-    per_subpocket: int = Field(64, ge=1)
+    per_subpocket: int = Field(
+        16,
+        ge=1,
+        description=(
+            "Poses kept per sub-pocket. 16 (not 64) keeps the encoded space "
+            "inside --bruteforce-budget so optimality can be proven; raising "
+            "it searches wider but forfeits the proof."
+        ),
+    )
     max_poses_per_fragment: int = Field(3, ge=1)
     top_k: int = Field(30, ge=1, description="Never report a single winning set.")
     diversity_jaccard: float = Field(0.5, ge=0, le=1)

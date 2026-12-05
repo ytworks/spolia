@@ -82,7 +82,8 @@ score_fn = "vina"         # or "vinardo" / "consensus"
 [select]
 set_size = {set_size}
 mode = "link"             # or "merge"
-optimizer = "beam"        # deterministic; "optuna"/"random" for comparison
+sampler = "auto"          # exhaustive when the space fits, else TPE
+per_subpocket = 16        # keeps the space inside --bruteforce-budget
 top_k = 30                # never a single winning set
 
 [select.score]

@@ -40,13 +40,48 @@ class Subpockets:
         return len(self.centres)
 
     def label(self, point: np.ndarray) -> int:
-        """Nearest sub-pocket within ``assign_within``, else -1."""
+        """Nearest sub-pocket the point actually falls inside, else -1.
+
+        The tolerance is **per sub-pocket**, not global. Sub-pocket extents
+        vary (4.2-8.2 A on the 1IEP fixture), and a single global radius
+        mislabels poses that sit genuinely inside a larger lobe: measured on
+        that fixture, a pose 6.23 A from a centre of radius 7.75 was being
+        called unassigned, which silently weakened the coverage objective.
+        ``assign_within`` is a floor for tiny lobes, not a cap.
+        """
         if not self.centres:
             return -1
         centres = np.asarray(self.centres, dtype=np.float64)
         d = np.linalg.norm(centres - np.asarray(point, dtype=np.float64), axis=1)
-        best = int(np.argmin(d))
-        return best if d[best] <= self.assign_within else -1
+        radii = np.asarray(
+            self.radii
+            if len(self.radii) == len(self.centres)
+            else [self.assign_within] * len(self.centres),
+            dtype=np.float64,
+        )
+        tolerance = np.maximum(radii, self.assign_within)
+        inside = d <= tolerance
+        if not inside.any():
+            return -1
+        # Among the sub-pockets it falls inside, the nearest centre wins.
+        masked = np.where(inside, d, np.inf)
+        return int(np.argmin(masked))
+
+    def labelled_counts(self, poses: list[Pose]) -> dict[int, int]:
+        """How many poses landed in each sub-pocket, including -1."""
+        counts: dict[int, int] = {}
+        for p in poses:
+            counts[p.subpocket] = counts.get(p.subpocket, 0) + 1
+        return counts
+
+    def occupied(self, poses: list[Pose]) -> int:
+        """Sub-pockets that actually hold at least one pose.
+
+        This, not :attr:`count`, is what the set objective can work with: a
+        decomposition can find five lobes while only two of them contain any
+        docked pose.
+        """
+        return len({p.subpocket for p in poses if p.subpocket >= 0})
 
     def label_all(self, poses: list[Pose]) -> None:
         for p in poses:

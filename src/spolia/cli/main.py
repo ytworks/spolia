@@ -223,6 +223,201 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
+select_app = _app(
+    help="Select fragment sets that cover the pocket, using Optuna.",
+    cls=_GroupRequiringVerb,
+)
+app.add_typer(select_app, name="select")
+
+
+@select_app.command("run")
+def select_run(
+    set_size: int = typer.Option(
+        None, "--set-size", help="Fragments per set (3-5). Fixed by you, not optimized."
+    ),
+    mode: str = typer.Option(
+        None,
+        "--mode",
+        click_type=click.Choice(["link", "merge"]),
+        help="'link' forbids overlap; 'merge' rewards interdigitating shells.",
+    ),
+    sampler: str = typer.Option(
+        None,
+        "--sampler",
+        click_type=click.Choice(["auto", "bruteforce", "tpe", "nsga2", "random"]),
+        help="Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget.",
+    ),
+    bruteforce_budget: int = typer.Option(
+        None,
+        "--bruteforce-budget",
+        help="Space size below which 'auto' searches exhaustively.",
+    ),
+    trials: int = typer.Option(
+        None, "--trials", help="Trial budget for non-exhaustive samplers."
+    ),
+    compare: bool = typer.Option(
+        False, "--compare", help="Also run random search as a control and report the gap."
+    ),
+    per_subpocket: int = typer.Option(
+        None,
+        "--per-subpocket",
+        help="Poses kept per sub-pocket. Lower keeps exhaustive search reachable.",
+    ),
+    shortlist_size: int = typer.Option(
+        None, "--shortlist-size", help="Hard cap on shortlist size."
+    ),
+    max_poses_per_fragment: int = typer.Option(
+        None,
+        "--max-poses-per-fragment",
+        help="Stops one fragment owning a sub-pocket bucket.",
+    ),
+    top_k: int = typer.Option(
+        None, "--top-k", help="Diverse sets to return; never just one."
+    ),
+    diversity_jaccard: float = typer.Option(
+        None,
+        "--diversity-jaccard",
+        help="Sets sharing more than this fraction of fragments are duplicates.",
+    ),
+    subpockets: str = typer.Option(
+        None,
+        "--subpockets",
+        click_type=click.Choice(["receptor", "poses", "file"]),
+        help="How sub-pockets are defined. 'receptor' avoids the circularity of 'poses'.",
+    ),
+    subpockets_file: str = typer.Option(
+        None, "--subpockets-file", help="JSON spheres for --subpockets file."
+    ),
+    voxel_spacing: float = typer.Option(
+        None, "--voxel-spacing", help="Grid pitch in Angstrom."
+    ),
+    le_blend: float = typer.Option(
+        None,
+        "--le-blend",
+        help="0 = raw affinity, 1 = pure ligand efficiency, 0.5 = default blend.",
+    ),
+    overlap_penalty: float = typer.Option(
+        None, "--overlap-penalty", help="Soft clash weight."
+    ),
+    subpocket_weight: float = typer.Option(
+        None, "--subpocket-weight", help="Distinct sub-pocket reward."
+    ),
+    link_weight: float = typer.Option(
+        None, "--link-weight", help="Bridgeability reward."
+    ),
+    merge_bonus: float = typer.Option(
+        None, "--merge-bonus", help="Per-pair merge reward (merge mode)."
+    ),
+    clash_cutoff: float = typer.Option(
+        None,
+        "--clash-cutoff",
+        help="Interpenetration distance in Angstrom. 3.0, not 4.0 -- see docs.",
+    ),
+    max_clashes: int = typer.Option(
+        None, "--max-clashes", help="Clashes above this are a hard conflict."
+    ),
+    min_centroid_dist: float = typer.Option(
+        None, "--min-centroid-dist", help="Minimum pose centroid separation."
+    ),
+    max_affinity: float = typer.Option(
+        None, "--max-affinity", help="Reject poses weaker than this."
+    ),
+    min_in_pocket_frac: float = typer.Option(
+        None,
+        "--min-in-pocket-frac",
+        help="Minimum fraction of heavy atoms inside the box.",
+    ),
+    subpocket_exclusive: bool = typer.Option(
+        None,
+        "--subpocket-exclusive/--no-subpocket-exclusive",
+        help="At most one fragment per sub-pocket.",
+    ),
+    clash_mode: str = typer.Option(
+        None,
+        "--clash-mode",
+        click_type=click.Choice(["hard", "soft"]),
+        help="'soft' lets a penalized overlap through when nothing else is feasible.",
+    ),
+    linkable: str = typer.Option(
+        None,
+        "--linkable",
+        click_type=click.Choice(["off", "soft", "hard"]),
+        help="'hard' can easily return nothing, so the default is 'soft'.",
+    ),
+    max_linked_hac: int = typer.Option(
+        None,
+        "--max-linked-hac",
+        help="Cap the implied linked size; 0 = off but always reported.",
+    ),
+) -> None:
+    """Find the best k-fragment sets from the cached poses."""
+    from spolia.cli.select_cmd import run_body
+
+    run_command(
+        click.get_current_context(),
+        "select run",
+        lambda ctx: run_body(ctx, compare=compare),
+        flag_map={
+            "set_size": "select.set_size",
+            "mode": "select.mode",
+            "sampler": "select.sampler",
+            "bruteforce_budget": "select.bruteforce_budget",
+            "trials": "select.trials",
+            "per_subpocket": "select.per_subpocket",
+            "shortlist_size": "select.shortlist_size",
+            "max_poses_per_fragment": "select.max_poses_per_fragment",
+            "top_k": "select.top_k",
+            "diversity_jaccard": "select.diversity_jaccard",
+            "subpockets": "select.subpockets",
+            "subpockets_file": "select.subpockets_file",
+            "voxel_spacing": "select.voxel_spacing",
+            "le_blend": "select.score.le_blend",
+            "overlap_penalty": "select.score.overlap_penalty",
+            "subpocket_weight": "select.score.subpocket_weight",
+            "link_weight": "select.score.link_weight",
+            "merge_bonus": "select.score.merge_bonus",
+            "clash_cutoff": "select.constraints.clash_cutoff",
+            "max_clashes": "select.constraints.max_clashes",
+            "min_centroid_dist": "select.constraints.min_centroid_dist",
+            "max_affinity": "select.constraints.max_affinity",
+            "min_in_pocket_frac": "select.constraints.min_in_pocket_frac",
+            "subpocket_exclusive": "select.constraints.subpocket_exclusive",
+            "clash_mode": "select.constraints.clash_mode",
+            "linkable": "select.constraints.linkable",
+            "max_linked_hac": "select.constraints.max_linked_hac",
+        },
+    )
+
+
+@select_app.command("ls")
+def select_ls(
+    limit: int = typer.Option(25, "--limit", help="Selections to list."),
+) -> None:
+    """List selection runs recorded in this workdir."""
+    from spolia.cli.select_cmd import ls_body
+
+    run_command(
+        click.get_current_context(), "select ls", lambda ctx: ls_body(ctx, limit=limit)
+    )
+
+
+@select_app.command("show")
+def select_show(
+    rank: int = typer.Option(1, "--rank", help="Which set to show, 1 = best."),
+    select_key: str = typer.Option(
+        None, "--select-key", help="A specific selection run."
+    ),
+) -> None:
+    """Show one fragment set in full."""
+    from spolia.cli.select_cmd import show_body
+
+    run_command(
+        click.get_current_context(),
+        "select show",
+        lambda ctx: show_body(ctx, rank=rank, select_key=select_key),
+    )
+
+
 dock_app = _app(
     help="Dock every prepared fragment once and cache all poses.",
     cls=_GroupRequiringVerb,

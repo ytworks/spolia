@@ -464,6 +464,108 @@ Dump the machine-readable capability description of this CLI.
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
+### `spolia select ls`
+
+List selection runs recorded in this workdir.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--limit` | integer | `25` |  | Selections to list. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia select run`
+
+Find the best k-fragment sets from the cached poses.
+
+Requires: `poses_cached`, `subpockets_defined`
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--bruteforce-budget` | integer |  |  | Space size below which 'auto' searches exhaustively. |
+| `--clash-cutoff` | number |  | yes | Interpenetration distance in Angstrom. 3.0, not 4.0 -- see docs. |
+| `--clash-mode` | string (hard/soft) |  | yes | 'soft' lets a penalized overlap through when nothing else is feasible. |
+| `--compare` | boolean | `False` |  | Also run random search as a control and report the gap. |
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--diversity-jaccard` | number |  |  | Sets sharing more than this fraction of fragments are duplicates. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--le-blend` | number |  | yes | 0 = raw affinity, 1 = pure ligand efficiency, 0.5 = default blend. |
+| `--link-weight` | number |  | yes | Bridgeability reward. |
+| `--linkable` | string (off/soft/hard) |  | yes | 'hard' can easily return nothing, so the default is 'soft'. |
+| `--max-affinity` | number |  | yes | Reject poses weaker than this. |
+| `--max-clashes` | integer |  | yes | Clashes above this are a hard conflict. |
+| `--max-linked-hac` | integer |  |  | Cap the implied linked size; 0 = off but always reported. |
+| `--max-poses-per-fragment` | integer |  | yes | Stops one fragment owning a sub-pocket bucket. |
+| `--merge-bonus` | number |  | yes | Per-pair merge reward (merge mode). |
+| `--min-centroid-dist` | number |  | yes | Minimum pose centroid separation. |
+| `--min-in-pocket-frac` | number |  | yes | Minimum fraction of heavy atoms inside the box. |
+| `--mode` | string (link/merge) |  | yes | 'link' forbids overlap; 'merge' rewards interdigitating shells. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--overlap-penalty` | number |  | yes | Soft clash weight. |
+| `--per-subpocket` | integer |  | yes | Poses kept per sub-pocket. Lower keeps exhaustive search reachable. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--sampler` | string (auto/bruteforce/tpe/nsga2/random) |  | yes | Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  | yes | Base random seed (default 42). |
+| `--set-size` | integer |  | yes | Fragments per set (3-5). Fixed by you, not optimized. |
+| `--shortlist-size` | integer |  | yes | Hard cap on shortlist size. |
+| `--subpocket-exclusive` | boolean |  | yes | At most one fragment per sub-pocket. |
+| `--subpocket-weight` | number |  | yes | Distinct sub-pocket reward. |
+| `--subpockets` | string (receptor/poses/file) |  | yes | How sub-pockets are defined. 'receptor' avoids the circularity of 'poses'. |
+| `--subpockets-file` | string |  |  | JSON spheres for --subpockets file. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--top-k` | integer |  |  | Diverse sets to return; never just one. |
+| `--trials` | integer |  | yes | Trial budget for non-exhaustive samplers. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--voxel-spacing` | number |  | yes | Grid pitch in Angstrom. |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia select show`
+
+Show one fragment set in full.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--rank` | integer | `1` |  | Which set to show, 1 = best. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--select-key` | string |  |  | A specific selection run. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
 ### `spolia status`
 
 Report project state and the next valid command (read-only).

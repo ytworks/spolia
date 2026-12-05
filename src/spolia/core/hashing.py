@@ -197,8 +197,8 @@ def select_key(
     set_size: int,
     constraints: Mapping[str, Any],
     mode: str,
-    optimizer: str,
-    optimizer_params: Mapping[str, Any],
+    sampler: str,
+    sampler_params: Mapping[str, Any],
     seed: int,
     tool_versions: Mapping[str, str],
 ) -> str:
@@ -210,8 +210,8 @@ def select_key(
         set_size,
         dict(constraints),
         mode,
-        optimizer,
-        dict(optimizer_params),
+        sampler,
+        dict(sampler_params),
         seed,
         dict(tool_versions),
     )

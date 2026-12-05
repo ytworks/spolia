@@ -153,14 +153,31 @@ def test_stage_b_params_do_not_enter_dock_key() -> None:
     )
 
 
+def test_select_key_changes_with_the_sampler() -> None:
+    """Changing how the space is searched must not reuse a previous answer."""
+    common = {
+        "shortlist_key": "blake2b:ab",
+        "score_params": {"le_blend": 0.5},
+        "set_size": 3,
+        "constraints": {"max_clashes": 2},
+        "mode": "link",
+        "sampler_params": {},
+        "seed": 42,
+        "tool_versions": {"optuna": "5.1.0"},
+    }
+    assert h.select_key(sampler="bruteforce", **common) != h.select_key(
+        sampler="tpe", **common
+    )
+
+
 def test_select_key_changes_with_scoring_weights() -> None:
     common = dict(
         shortlist_key="blake2b:ab",
         set_size=4,
         constraints={"max_clashes": 0},
         mode="link",
-        optimizer="beam",
-        optimizer_params={"beam_width": 500},
+        sampler="auto",
+        sampler_params={"bruteforce_budget": 50000},
         seed=42,
         tool_versions={"spolia": "0.1.0"},
     )
