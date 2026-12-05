@@ -12,9 +12,11 @@ Design notes that matter for agent callers:
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import traceback
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +39,7 @@ from spolia.core.envelope import (
     Envelope,
     Status,
     error_envelope,
+    utcnow_iso,
 )
 from spolia.core.errors import SchemaVersionUnsupported, SpoliaError
 from spolia.core.exitcodes import Exit
@@ -66,6 +69,7 @@ class Ctx:
     argv_digest: str = ""
     schema_version: str = "1"
     timeout: float | None = None
+    log_format: str = "text"
 
     @property
     def emit_json(self) -> bool:
@@ -86,11 +90,27 @@ class Ctx:
             **kw,
         )
 
-    def log(self, message: str, level: int = 0) -> None:
-        """Write a human-facing line to stderr. Never to stdout."""
-        if self.quiet > 1:
+    def log(self, message: str, level: int = 0, **fields: Any) -> None:
+        """Write a progress line to stderr. Never to stdout.
+
+        With ``--log-format json`` each line is one JSON object, so a caller
+        polling a long run can parse progress instead of scraping prose. No
+        carriage returns or ANSI either way: a `\r`-animated bar in a captured
+        log is noise the reader pays for.
+        """
+        if self.quiet > 1 or level > self.verbose:
             return
-        if level > self.verbose:
+        if self.log_format == "json":
+            payload = {
+                "ts": utcnow_iso(),
+                "lvl": "debug" if level else "info",
+                "ev": fields.pop("ev", "progress"),
+                "command": self.command,
+                "run_id": self.run_id,
+                "message": message,
+                **fields,
+            }
+            print(json.dumps(payload, separators=(",", ":")), file=sys.stderr, flush=True)
             return
         print(message, file=sys.stderr, flush=True)
 
@@ -196,11 +216,54 @@ def build_ctx(
         argv_digest=digest(sys.argv[1:]),
         schema_version=schema_version,
         timeout=uni.get("timeout"),
+        # JSON progress when asked, and by default whenever stdout is JSON:
+        # an agent capturing stderr wants structured lines, not a prose log.
+        log_format=uni.get("log_format") or ("json" if output == "json" else "text"),
     )
+
+
+def route_warnings_to_log(ctx: Ctx) -> None:
+    """Make Python warnings respect the stderr contract.
+
+    AGENTS.md promises that with ``--log-format json`` every stderr line is one
+    JSON object. A dependency (or our own code) emitting a ``DeprecationWarning``
+    through the default handler breaks that promise mid-run, and a caller
+    parsing stderr as JSONL chokes on it. So warnings are reformatted as log
+    records rather than suppressed -- the caller still sees them, in a shape it
+    can read.
+    """
+    if ctx.log_format != "json":
+        return
+
+    def _show(message, category, filename, lineno, file=None, line=None):
+        ctx.log(
+            str(message),
+            ev="warning",
+            category=getattr(category, "__name__", str(category)),
+            where=f"{filename}:{lineno}",
+        )
+
+    warnings.showwarning = _show
 
 
 def emit(ctx: Ctx, env: Envelope) -> None:
     """Write the envelope to stdout and exit with its code."""
+    if ctx.config.project.ignore_tool_versions:
+        # Promised as "permanent" in the flag's own help, so it belongs on
+        # every envelope rather than only on the run that set it: a cache keyed
+        # without tool versions stays that way, and a later reader needs to
+        # know the reproducibility guarantee has been weakened.
+        env.warn(
+            "TOOL_VERSION_MISMATCH",
+            "Cache keys exclude the rdkit/meeko/vina versions, so results may "
+            "mix work produced by different dependency versions.",
+            (
+                "This is the documented trade-off of --ignore-tool-versions: "
+                "it preserves an expensive docking cache across an upgrade at "
+                "the cost of the 'same versions, same result' guarantee. Drop "
+                "the flag and re-run the affected stages to restore it."
+            ),
+        )
     env.finish()
     code = int(env.exit_code)
     if ctx.ignore_failures and code == int(Exit.PARTIAL):
@@ -253,6 +316,7 @@ def run_command(
     ctx: Ctx | None = None
     try:
         ctx = build_ctx(click_ctx, command=command, flag_map=flag_map)
+        route_warnings_to_log(ctx)
         env = body(ctx)
         emit(ctx, env)
     except typer.Exit:

@@ -150,6 +150,12 @@ Retryable: no
 
 Hint: Every input molecule was filtered out. details.filtered_out_by shows which rule removed how many. Relax that rule (e.g. --mw-max, --heavy-atoms-max) or pass --no-rule-of-three.
 
+### `NO_MATCHING_POSES`
+
+Retryable: no
+
+Hint: The filter matched no cached pose. Check the ids and the mode index against `spolia dock ls --json`; fragment_id is the standardized InChIKey, and --mode-index counts from 0.
+
 ### `NO_POSES_IN_POCKET`
 
 Retryable: no

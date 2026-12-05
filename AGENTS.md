@@ -94,7 +94,15 @@ rather than on "a stage failed".
 `--force` is never cascaded across stages: use `--force-stage <stage>` to redo
 exactly one. Forcing everything would re-dock the whole library.
 
-## 6. Long-running work
+## 6. Getting the result out
+
+`spolia report build --json` writes the artifacts: `report.json` is the machine
+one and the only one you need. For a viewer, `spolia select export --rank 1
+--format {sdf,pdb-complex,pymol}` writes the chosen set as a bonded SDF, as a
+receptor-plus-fragments complex, or as a PyMOL script that colours each
+fragment. `spolia dock export --top-k N` writes the best individual poses.
+
+## 7. Long-running work
 
 `dock run` and `library prepare` are marked `long_running: true` in
 `spolia schema --json`. For those:
@@ -104,17 +112,27 @@ spolia dock run --jobs 0 --json > dock.json 2> dock.log &
 spolia dock status --json          # poll; works regardless of how it started
 ```
 
-If your tool invocation has a hard timeout, prefer either:
+If your tool invocation has a hard timeout, use `--shard I/N`: it turns one
+unbounded call into N bounded ones. Shards are a stable hash partition, so they
+never overlap and together cover everything.
 
-- `--detach`, which returns `{"status":"started","run_id":...,"poll_command":...}`
-  immediately, or
-- `--shard I/N`, which turns one unbounded call into N bounded ones. Shards are
-  a stable hash partition: they never overlap and together cover everything.
+```bash
+for i in 0 1 2 3 4; do spolia dock run --shard "$i/5" --json; done
+```
 
-Progress arrives on stderr as JSONL when you pass `--log-format json`. Work is
-checkpointed per ligand, so an interrupted run resumes.
+Progress arrives on stderr as JSONL when you pass `--log-format json` (which is
+also the default whenever stdout is JSON):
 
-## 7. Do not
+```json
+{"ts":"...","lvl":"info","ev":"progress","command":"dock run","run_id":"...","message":"docked 1203/4821 (ok 1201, failed 2, 11.4/s)"}
+```
+
+Work is checkpointed per ligand, so an interrupted run resumes where it
+stopped. There is no `--detach`: background the process yourself and poll
+`spolia dock status --json`, which reads the database and therefore works no
+matter who launched the run.
+
+## 8. Do not
 
 - **Do not parse `--help`.** Use `spolia schema --json`.
 - **Do not use `--force` to "fix" something.** Read `spolia status --json`
@@ -122,23 +140,38 @@ checkpointed per ligand, so an interrupted run resumes.
 - **Do not guess a docking box**, or a library path. See §4.
 - **Do not set `--jobs` above the cgroup quota.** `--jobs 0` sizes itself
   correctly; `spolia doctor --json` reports the quota.
-- **Do not edit anything under `<workdir>/cache/`, `derived/` or `db/`.**
+- **Do not edit anything under `<workdir>/cache/`, `derived/` or `db/`.** Use
+  `spolia cache ls|stats|gc|clear` instead; `gc` only ever removes regenerable
+  artifacts and never the pose cache.
+- **Do not stitch a record together from several `ls` calls.** `spolia describe
+  --object {fragment,receptor,dock,set,run,subpockets} --id <id>` returns
+  everything known about one object.
 - Do not re-run a stage because it printed `status: "noop"`. That means the
   cache was complete and there was nothing to do.
 
-## 8. Cost awareness
+## 9. Cost awareness
 
 Every option in `spolia schema --json` carries `affects_cache_key`. Changing an
 option where that is `true` invalidates cached work; for `dock run` that can
 mean hours of re-docking. Stage-B options (scoring weights, `--set-size`,
-`--mode`, `--optimizer`) deliberately do **not** affect the docking cache, so
+`--mode`, `--sampler`) deliberately do **not** affect the docking cache, so
 re-selecting with different weights costs seconds.
+
+`spolia cache stats --json` reports `docking_seconds_cached`: the compute the
+pose cache represents. `spolia cache clear --stage poses` refuses without
+`--yes` and tells you how many core-hours you would be discarding.
 
 If a dependency upgrade would otherwise orphan an expensive docking cache,
 `--ignore-tool-versions` excludes tool versions from the keys. It adds a
-permanent `TOOL_VERSION_MISMATCH` warning to every later envelope.
+`TOOL_VERSION_MISMATCH` warning to every envelope while it is in effect.
 
-## 9. What the results do and do not mean
+**Set it from the start, or not at all.** Turning it on mid-project re-keys the
+*ligand* cache too, so previously prepared ligands stop being found and the
+project looks unprepared — which defeats the point of saving the docking cache.
+Put it in `[project] ignore_tool_versions = true` so it applies consistently
+rather than passing it on one command.
+
+## 10. What the results do and do not mean
 
 Read this before reporting findings to a human.
 

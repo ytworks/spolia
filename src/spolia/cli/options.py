@@ -22,6 +22,7 @@ META_KEY = "spolia.universal"
 CONFIG_FLAG_MAP = {
     "jobs": "project.jobs",
     "seed": "project.seed",
+    "ignore_tool_versions": "project.ignore_tool_versions",
 }
 
 
@@ -149,6 +150,28 @@ def universal_params() -> list[click.Option]:
             default="1",
             show_default=True,
             help="Pin the stdout envelope contract.",
+        ),
+        _opt(
+            "--log-format",
+            "log_format",
+            type=click.Choice(["text", "json"]),
+            default=None,
+            help=(
+                "Progress format on stderr. 'json' emits one JSON object per "
+                "line, which is what to parse when polling a long run. "
+                "Defaults to json whenever stdout is json."
+            ),
+        ),
+        _opt(
+            "--ignore-tool-versions",
+            "ignore_tool_versions",
+            is_flag=True,
+            default=False,
+            help=(
+                "Exclude rdkit/meeko/vina versions from cache keys, so a "
+                "dependency upgrade does not orphan an expensive docking "
+                "cache. Adds a permanent TOOL_VERSION_MISMATCH warning."
+            ),
         ),
     ]
 

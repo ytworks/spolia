@@ -270,6 +270,16 @@ class NoFeasibleSet(SpoliaError):
     )
 
 
+class NoMatchingPoses(SpoliaError):
+    code = "NO_MATCHING_POSES"
+    exit_code = Exit.NO_RESULTS
+    hint_template = (
+        "The filter matched no cached pose. Check the ids and the mode index "
+        "against `spolia dock ls --json`; fragment_id is the standardized "
+        "InChIKey, and --mode-index counts from 0."
+    )
+
+
 class NoPosesInPocket(SpoliaError):
     code = "NO_POSES_IN_POCKET"
     exit_code = Exit.NO_RESULTS

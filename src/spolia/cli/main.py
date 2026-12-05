@@ -66,11 +66,21 @@ class _GroupRequiringVerb(typer.core.TyperGroup):
             self._fail_incomplete(ctx)
         return super().parse_args(ctx, args)
 
-    def invoke(self, ctx: click.Context) -> object:
-        remaining = list(getattr(ctx, "protected_args", None) or []) + list(ctx.args)
-        if not remaining and not ctx.resilient_parsing:
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        """Catch "no verb given" here rather than by inspecting the context.
+
+        The obvious hook is ``invoke``, but deciding emptiness there means
+        reading ``ctx.protected_args``, which is deprecated in Click 8 and gone
+        in Click 9 -- and which emitted a ``DeprecationWarning`` onto stderr,
+        breaking the JSONL progress contract this CLI advertises.
+        ``resolve_command`` is given the remaining tokens directly, so no
+        private or deprecated state is involved.
+        """
+        if not args and not ctx.resilient_parsing:
             self._fail_incomplete(ctx)
-        return super().invoke(ctx)
+        return super().resolve_command(ctx, args)
 
 
 def _app(**kw: object) -> typer.Typer:
@@ -1036,6 +1046,173 @@ def run_pipeline(
     )
 
 
+@app.command("describe")
+def describe_cmd(
+    object_: str = typer.Option(
+        ...,
+        "--object",
+        click_type=click.Choice(
+            ["fragment", "receptor", "dock", "set", "run", "subpockets"]
+        ),
+        help="What kind of record to expand.",
+    ),
+    identifier: str = typer.Option(
+        ..., "--id", help="Its identifier; for a set, its rank."
+    ),
+) -> None:
+    """Expand one record fully, so you need not stitch it from several listings."""
+    from spolia.cli.describe_cmd import body
+
+    run_command(
+        click.get_current_context(),
+        "describe",
+        lambda ctx: body(ctx, object_=object_, identifier=identifier),
+    )
+
+
+subpockets_app = _app(
+    help="Decompose the binding site into sub-pockets.", cls=_GroupRequiringVerb
+)
+app.add_typer(subpockets_app, name="subpockets")
+
+
+@subpockets_app.command("build")
+def subpockets_build() -> None:
+    """Build and inspect the sub-pocket decomposition on its own."""
+    from spolia.cli.subpockets_cmd import body
+
+    run_command(click.get_current_context(), "subpockets build", body)
+
+
+cache_app = _app(
+    help="Inspect and reclaim the workdir's caches.", cls=_GroupRequiringVerb
+)
+app.add_typer(cache_app, name="cache")
+
+
+@cache_app.command("ls")
+def cache_ls() -> None:
+    """Show what each cache stage holds, and what is expensive to rebuild."""
+    from spolia.cli.cache_cmd import ls_body
+
+    run_command(click.get_current_context(), "cache ls", ls_body)
+
+
+@cache_app.command("stats")
+def cache_stats() -> None:
+    """Cache sizes plus database counts and the compute the pose cache represents."""
+    from spolia.cli.cache_cmd import stats_body
+
+    run_command(click.get_current_context(), "cache stats", stats_body)
+
+
+@cache_app.command("gc")
+def cache_gc(
+    older_than: float = typer.Option(
+        30.0, "--older-than-days", help="Collect regenerable artifacts older than this."
+    ),
+) -> None:
+    """Reclaim derived views, reports and logs. Never touches the pose cache."""
+    from spolia.cli.cache_cmd import gc_body
+
+    run_command(
+        click.get_current_context(),
+        "cache gc",
+        lambda ctx: gc_body(ctx, older_than_days=older_than),
+    )
+
+
+@cache_app.command("clear")
+def cache_clear(
+    stage: list[str] = typer.Option(
+        None,
+        "--stage",
+        click_type=click.Choice(
+            [
+                "library",
+                "ligands",
+                "receptors",
+                "poses",
+                "derived",
+                "results",
+                "reports",
+                "logs",
+            ]
+        ),
+        help="Which cache to clear (repeatable). Required: nothing is cleared by default.",
+    ),
+) -> None:
+    """Clear named caches. Expensive stages need --yes; use --dry-run to preview."""
+    from spolia.cli.cache_cmd import clear_body
+
+    run_command(
+        click.get_current_context(),
+        "cache clear",
+        lambda ctx: clear_body(ctx, stages=list(stage or [])),
+    )
+
+
+@cache_app.command("migrate")
+def cache_migrate() -> None:
+    """Bring a workdir written by an older spolia up to the current format."""
+    from spolia.cli.cache_cmd import migrate_body
+
+    run_command(click.get_current_context(), "cache migrate", migrate_body)
+
+
+@dock_app.command("export")
+def dock_export(
+    fragment_id: list[str] = typer.Option(
+        None, "--fragment-id", help="Export this fragment's poses (repeatable)."
+    ),
+    top_k: int = typer.Option(10, "--top-k", help="Export the best N poses instead."),
+    mode_index: int = typer.Option(
+        None, "--mode-index", help="Only this pose index, counting from 0."
+    ),
+    out: str = typer.Option(None, "--out", help="Output SDF path."),
+) -> None:
+    """Export docked poses as a bonded SDF."""
+    from spolia.cli.export_cmd import dock_export_body
+
+    run_command(
+        click.get_current_context(),
+        "dock export",
+        lambda ctx: dock_export_body(
+            ctx,
+            fragment_ids=list(fragment_id or []),
+            top_k=top_k,
+            mode_index=mode_index,
+            out=out,
+        ),
+    )
+
+
+@select_app.command("export")
+def select_export(
+    rank: int = typer.Option(1, "--rank", help="Which set to export, 1 = best."),
+    select_key: str = typer.Option(
+        None, "--select-key", help="A specific selection run."
+    ),
+    format_: str = typer.Option(
+        "sdf",
+        "--format",
+        click_type=click.Choice(["sdf", "pdb-complex", "pymol"]),
+        help="sdf for the fragments, pdb-complex with the receptor, pymol for a viewer script.",
+    ),
+    out: str = typer.Option(None, "--out", help="Output path or directory."),
+) -> None:
+    """Export one fragment set for a viewer."""
+    from spolia.cli.export_cmd import select_export_body
+
+    run_command(
+        click.get_current_context(),
+        "select export",
+        lambda ctx: select_export_body(
+            ctx, rank=rank, select_key=select_key, fmt=format_, out=out
+        ),
+    )
+
+
 def build_cli() -> click.Command:
     """Build the Click tree and inject universal options everywhere.
 
@@ -1083,7 +1260,7 @@ def _dispatch() -> int:
         returned = cli.main(args=argv, standalone_mode=False)
         return returned if isinstance(returned, int) else 0
     except click.NoSuchOption as exc:
-        path, options = _usage_context(cli, argv)
+        path, options, _ = _usage_context(cli, argv)
         where = (
             f"`spolia {path}`".replace("`spolia `", "`spolia`") if path else "`spolia`"
         )
@@ -1104,12 +1281,33 @@ def _dispatch() -> int:
             ),
         )
     except click.UsageError as exc:
-        path, options = _usage_context(cli, argv)
+        path, options, node = _usage_context(cli, argv)
+        message = exc.format_message()
+        # Click fails a group with "Missing command." from inside invoke(),
+        # before resolve_command is reached, so this is where a group given no
+        # verb has to be turned into a repairable answer. Reading
+        # ctx.protected_args to detect it earlier is not an option: it is
+        # deprecated in Click 8, gone in Click 9, and emitted a warning onto
+        # stderr that broke the JSONL progress contract.
+        if "Missing command" in message and isinstance(node, click.Group):
+            _emit_error(
+                None,
+                path or "spolia",
+                IncompleteCommand(
+                    f"`spolia {path}` needs a verb.".strip().replace(
+                        "`spolia `", "`spolia`"
+                    ),
+                    details={
+                        "group": path or None,
+                        "available_verbs": sorted(node.commands),
+                    },
+                ),
+            )
         _emit_error(
             None,
             path or "spolia",
             InvalidArgument(
-                exc.format_message(),
+                message,
                 details={
                     "available_options": options,
                     "param": getattr(getattr(exc, "param", None), "name", None),
@@ -1120,8 +1318,10 @@ def _dispatch() -> int:
         _emit_error(None, "spolia", InvalidArgument(exc.format_message()))
 
 
-def _usage_context(cli: click.Command, argv: list[str]) -> tuple[str, list[str]]:
-    """Best-effort resolution of which subcommand the user was aiming at."""
+def _usage_context(
+    cli: click.Command, argv: list[str]
+) -> tuple[str, list[str], click.Command]:
+    """Resolve which command the caller was aiming at, and its options."""
     words = [a for a in argv if not a.startswith("-")]
     node: click.Command = cli
     path: list[str] = []
@@ -1135,7 +1335,7 @@ def _usage_context(cli: click.Command, argv: list[str]) -> tuple[str, list[str]]
     options: list[str] = []
     for param in node.params:
         options.extend(getattr(param, "opts", []) or [])
-    return " ".join(path), sorted(set(options))
+    return " ".join(path), sorted(set(options)), node
 
 
 if __name__ == "__main__":  # pragma: no cover

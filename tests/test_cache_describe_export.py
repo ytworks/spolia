@@ -1,0 +1,367 @@
+"""The commands the contract referenced but that were missing.
+
+`cache`, `describe`, the two `export` verbs and `subpockets build` were all
+named in the error hints, the exit-code table or the stage graph while not
+existing. These tests keep them honest.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+from tests.cli_harness import run
+
+from spolia.core.exitcodes import Exit
+
+pytestmark = pytest.mark.chem
+
+
+@pytest.fixture
+def project(workdir: Path, fixtures: Path) -> dict[str, str]:
+    """A workdir with poses, a receptor, a library and a selection."""
+    cache = fixtures / "cache" / "poses.sqlite"
+    if not cache.is_file():
+        pytest.skip("recorded pose cache fixture is absent")
+    (workdir / "db").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(cache, workdir / "db" / "spolia.sqlite")
+
+    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    run(
+        "receptor",
+        "prepare",
+        "--pdb",
+        str(fixtures / "receptor" / "pocket.pdb"),
+        "--center-x",
+        str(box["center"]["x"]),
+        "--center-y",
+        str(box["center"]["y"]),
+        "--center-z",
+        str(box["center"]["z"]),
+        "--size-x",
+        str(box["size"]["x"]),
+        "--size-y",
+        str(box["size"]["y"]),
+        "--size-z",
+        str(box["size"]["z"]),
+        "--json",
+    )
+    run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--json",
+    )
+    run("library", "prepare", "--json")
+    run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
+
+    con = sqlite3.connect(cache)
+    try:
+        fid = con.execute(
+            "SELECT fragment_id FROM docks WHERE status='ok' LIMIT 1"
+        ).fetchone()[0]
+    finally:
+        con.close()
+    return {"fragment_id": fid}
+
+
+# --- subpockets build -------------------------------------------------------
+
+
+def test_subpockets_build_resolves_regions(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("subpockets", "build", "--json")
+    assert res.exit_code == 0, res.stdout
+    result = res.json["result"]
+    assert result["method"] == "receptor"
+    assert result["count"] >= 3
+    # Every region is fragment-scale, not one cleft-sized blob.
+    assert all(r["extent"] < 12.0 for r in result["regions"])
+    assert "circular" in result["note"]
+
+
+def test_subpockets_build_is_cached(workdir: Path, project: dict[str, str]) -> None:
+    run("subpockets", "build", "--json")
+    again = run("subpockets", "build", "--json")
+    assert again.json["status"] == "noop"
+    assert again.json["cache"]["hit"] is True
+
+
+def test_subpockets_build_suggests_a_matching_set_size(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("subpockets", "build", "--json")
+    assert any("select run --set-size" in n["command"] for n in res.json["next"])
+
+
+# --- cache ------------------------------------------------------------------
+
+
+def test_cache_ls_separates_expensive_from_cheap(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    result = run("cache", "ls", "--json").json["result"]
+    stages = result["stages"]
+    assert stages["poses"]["expensive_to_rebuild"] is True
+    assert stages["reports"]["expensive_to_rebuild"] is False
+    assert result["total_bytes"] > 0
+
+
+def test_cache_stats_reports_the_compute_at_risk(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """The number that makes "should I clear this?" answerable."""
+    result = run("cache", "stats", "--json").json["result"]
+    assert result["database"]["docks"] == 30
+    assert result["database"]["poses"] == 598
+    assert result["database"]["docking_seconds_cached"] > 0
+
+
+def test_cache_clear_needs_a_stage(workdir: Path, project: dict[str, str]) -> None:
+    res = run("cache", "clear", "--json")
+    assert res.exit_code == int(Exit.USAGE)
+    assert "--stage" in res.json["error"]["hint"]
+
+
+def test_cache_clear_refuses_the_pose_cache_without_yes(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """Hours of docking must not go on a typo."""
+    res = run("cache", "clear", "--stage", "poses", "--json")
+    assert res.json["error"]["code"] == "DESTRUCTIVE_CONFIRMATION_REQUIRED"
+    assert res.json["error"]["details"]["docking_core_hours"] > 0
+    assert "--yes" in res.json["error"]["hint"]
+    assert (workdir / "db" / "spolia.sqlite").is_file(), "it deleted anyway"
+
+
+def test_cache_clear_allows_cheap_stages_without_yes(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    run("report", "build", "--format", "json", "--json")
+    res = run("cache", "clear", "--stage", "reports", "--json")
+    assert res.exit_code == 0
+    assert res.json["result"]["removed"]
+    assert not (workdir / "reports").exists()
+
+
+def test_cache_clear_dry_run_deletes_nothing(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("cache", "clear", "--stage", "poses", "--yes", "--dry-run", "--json")
+    assert res.json["result"]["dry_run"] is True
+    assert (workdir / "db" / "spolia.sqlite").is_file()
+
+
+def test_cache_gc_never_touches_the_pose_cache(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("cache", "gc", "--older-than-days", "0", "--json")
+    assert res.exit_code == 0
+    assert "poses" in res.json["result"]["never_collected"]
+    assert (workdir / "db" / "spolia.sqlite").is_file()
+
+
+def test_cache_migrate_exists_because_an_error_hint_names_it(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """Exit 13's hint says to run this, so it has to work."""
+    res = run("cache", "migrate", "--json")
+    assert res.exit_code == 0
+    result = res.json["result"]
+    assert result["workdir_format"] == "1"
+    assert result["database_schema"] == 1
+
+
+def test_cache_migrate_on_a_non_workdir_is_a_clean_noop(workdir: Path) -> None:
+    res = run("cache", "migrate", "--json")
+    assert res.exit_code == 0
+    assert res.json["status"] == "noop"
+    assert res.json["result"]["workdir_format"] is None
+
+
+# --- describe ---------------------------------------------------------------
+
+
+def test_describe_fragment_gathers_manifest_prep_and_docks(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run(
+        "describe", "--object", "fragment", "--id", project["fragment_id"], "--json"
+    )
+    assert res.exit_code == 0, res.stdout
+    result = res.json["result"]
+    assert result["manifest"]["smiles"]
+    assert result["prepared"]["pdbqt"]
+    assert result["docks"]
+    assert result["docks"][0]["ligand_efficiency"] is not None
+
+
+def test_describe_accepts_the_source_id_too(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("describe", "--object", "fragment", "--id", "FRG-001", "--json")
+    assert res.exit_code == 0
+    assert res.json["result"]["manifest"]["source_id"] == "FRG-001"
+
+
+def test_describe_set_by_rank(workdir: Path, project: dict[str, str]) -> None:
+    res = run("describe", "--object", "set", "--id", "1", "--json")
+    assert res.json["result"]["rank"] == 1
+    assert len(res.json["result"]["set"]["fragments"]) == 3
+
+
+def test_describe_set_rejects_a_non_numeric_id(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("describe", "--object", "set", "--id", "best", "--json")
+    assert res.json["error"]["code"] == "INVALID_ARGUMENT"
+    assert "rank" in res.json["error"]["message"]
+
+
+def test_describe_dock_includes_every_pose(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("describe", "--object", "dock", "--id", project["fragment_id"], "--json")
+    result = res.json["result"]
+    assert result["dock"]["status"] == "ok"
+    assert len(result["poses"]) == result["dock"]["n_modes"]
+    assert "centroid" in result["poses"][0]
+
+
+def test_describe_receptor_and_subpockets(workdir: Path, project: dict[str, str]) -> None:
+    receptors = run("receptor", "ls", "--json").json["result"]["receptors"]
+    res = run(
+        "describe", "--object", "receptor", "--id", receptors[0]["receptor_key"], "--json"
+    )
+    assert res.json["result"]["meta"]["atoms"] > 500
+
+    run("subpockets", "build", "--json")
+    sub = run("describe", "--object", "subpockets", "--id", "latest", "--json")
+    assert sub.exit_code == 0, sub.stdout
+
+
+def test_describe_unknown_id_is_actionable(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("describe", "--object", "fragment", "--id", "NOT-REAL", "--json")
+    assert res.exit_code == int(Exit.PRECONDITION)
+    assert "spolia dock ls" in res.json["error"]["hint"]
+
+
+# --- export -----------------------------------------------------------------
+
+
+def test_dock_export_writes_a_bonded_sdf(workdir: Path, project: dict[str, str]) -> None:
+    from rdkit import Chem, RDLogger
+
+    RDLogger.DisableLog("rdApp.*")
+    res = run("dock", "export", "--top-k", "4", "--json")
+    assert res.exit_code == 0, res.stdout
+    assert res.json["result"]["poses_written"] == 4
+    sdf = Path(res.json["result"]["out"])
+    mols = list(Chem.SDMolSupplier(str(sdf), removeHs=False))
+    assert len(mols) == 4
+    for mol in mols:
+        assert mol is not None
+        assert mol.GetNumBonds() > 0, "exported SDF has no connectivity"
+        assert "." not in Chem.MolToSmiles(Chem.RemoveHs(mol))
+
+
+def test_dock_export_by_fragment_id(workdir: Path, project: dict[str, str]) -> None:
+    res = run(
+        "dock",
+        "export",
+        "--fragment-id",
+        project["fragment_id"],
+        "--mode-index",
+        "0",
+        "--json",
+    )
+    assert res.json["result"]["poses_written"] == 1
+
+
+def test_dock_export_with_no_match_is_exit_7(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("dock", "export", "--fragment-id", "NOT-REAL", "--json")
+    assert res.exit_code == int(Exit.NO_RESULTS)
+    assert res.json["error"]["code"] == "NO_MATCHING_POSES"
+    assert "InChIKey" in res.json["error"]["hint"]
+
+
+@pytest.mark.parametrize("fmt", ["sdf", "pdb-complex", "pymol"])
+def test_select_export_every_format(
+    fmt: str, workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("select", "export", "--rank", "1", "--format", fmt, "--json")
+    assert res.exit_code == 0, res.stdout
+    out = Path(res.json["result"]["out"])
+    assert out.is_file() and out.stat().st_size > 0
+
+
+def test_select_export_pymol_script_colours_each_fragment(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("select", "export", "--rank", "1", "--format", "pymol", "--json")
+    text = Path(res.json["result"]["out"]).read_text()
+    assert text.count("color ") >= 4  # polymer plus one per fragment
+    assert "frag1" in text and "frag3" in text
+    # It must say what file it expects alongside it.
+    assert "set1.pdb" in text
+    assert "NOT a predicted affinity" in text
+
+
+def test_select_export_rejects_an_out_of_range_rank(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("select", "export", "--rank", "999", "--json")
+    assert res.json["error"]["code"] == "INVALID_ARGUMENT"
+
+
+# --- the universal flags that were documented but missing -------------------
+
+
+def test_log_format_json_emits_parseable_progress(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    res = run("subpockets", "build", "--force", "--log-format", "json", "--json")
+    assert res.exit_code == 0
+    lines = [x for x in res.stderr.splitlines() if x.strip()]
+    assert lines, "no progress was written to stderr"
+    decoded = []
+    for line in lines:
+        try:
+            decoded.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise AssertionError(
+                f"a progress line was not JSON: {line!r} ({exc}). "
+                f"Full stderr: {res.stderr!r}"
+            ) from None
+    assert decoded
+    for payload in decoded:
+        assert payload["ev"]
+        assert payload["command"] == "subpockets build"
+    # And stdout is still exactly one JSON object.
+    assert res.stdout.count("\n") == 1
+
+
+def test_log_format_text_is_not_json(workdir: Path, project: dict[str, str]) -> None:
+    res = run("subpockets", "build", "--force", "--log-format", "text", "--json")
+    lines = [x for x in res.stderr.splitlines() if x.strip()]
+    assert lines
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(lines[0])
+
+
+def test_ignore_tool_versions_warns_on_every_envelope(workdir: Path) -> None:
+    """Its own help calls the warning permanent, so it must actually appear."""
+    res = run("version", "--ignore-tool-versions", "--json")
+    codes = {w["code"] for w in res.json["warnings"]}
+    assert "TOOL_VERSION_MISMATCH" in codes
+    plain = run("version", "--json")
+    assert "TOOL_VERSION_MISMATCH" not in {w["code"] for w in plain.json["warnings"]}

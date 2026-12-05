@@ -1,6 +1,1121 @@
 {
   "commands": [
     {
+      "command": "spolia cache clear",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "library",
+            "ligands",
+            "receptors",
+            "poses",
+            "derived",
+            "results",
+            "reports",
+            "logs"
+          ],
+          "help": "Which cache to clear (repeatable). Required: nothing is cleared by default.",
+          "name": "--stage",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "cache",
+        "clear"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Clear named caches. Expensive stages need --yes; use --dry-run to preview."
+    },
+    {
+      "command": "spolia cache gc",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": 30.0,
+          "help": "Collect regenerable artifacts older than this.",
+          "name": "--older-than-days",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "cache",
+        "gc"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Reclaim derived views, reports and logs. Never touches the pose cache."
+    },
+    {
+      "command": "spolia cache ls",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "cache",
+        "ls"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Show what each cache stage holds, and what is expensive to rebuild."
+    },
+    {
+      "command": "spolia cache migrate",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "cache",
+        "migrate"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Bring a workdir written by an older spolia up to the current format."
+    },
+    {
+      "command": "spolia cache stats",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "cache",
+        "stats"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Cache sizes plus database counts and the compute the pose cache represents."
+    },
+    {
       "command": "spolia calibrate run",
       "idempotent": true,
       "long_running": false,
@@ -59,6 +1174,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -76,6 +1201,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -312,6 +1451,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -336,6 +1485,20 @@
           "default": null,
           "help": "Path to a human-supplied Enamine fragment SD file.",
           "name": "--library-sdf",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
           "repeatable": false,
           "required": false,
           "type": "string"
@@ -565,6 +1728,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -582,6 +1755,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -758,6 +1945,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -775,6 +1972,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -903,6 +2114,507 @@
       "summary": "Validate the config without side effects."
     },
     {
+      "command": "spolia describe",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Its identifier; for a set, its rank.",
+          "name": "--id",
+          "repeatable": false,
+          "required": true,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "fragment",
+            "receptor",
+            "dock",
+            "set",
+            "run",
+            "subpockets"
+          ],
+          "help": "What kind of record to expand.",
+          "name": "--object",
+          "repeatable": false,
+          "required": true,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "describe"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Expand one record fully, so you need not stitch it from several listings."
+    },
+    {
+      "command": "spolia dock export",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Export this fragment's poses (repeatable).",
+          "name": "--fragment-id",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Only this pose index, counting from 0.",
+          "name": "--mode-index",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Output SDF path.",
+          "name": "--out",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": 10,
+          "help": "Export the best N poses instead.",
+          "name": "--top-k",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "dock",
+        "export"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Export docked poses as a bonded SDF."
+    },
+    {
       "command": "spolia dock ls",
       "idempotent": true,
       "long_running": false,
@@ -951,6 +2663,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -978,6 +2700,20 @@
           "repeatable": false,
           "required": false,
           "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -1237,6 +2973,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -1261,6 +3007,20 @@
           "default": null,
           "help": "Library name to dock.",
           "name": "--library",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
           "repeatable": false,
           "required": false,
           "type": "string"
@@ -1572,6 +3332,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -1589,6 +3359,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -1765,6 +3549,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -1782,6 +3576,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -2062,6 +3870,16 @@
         },
         {
           "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
           "aliases": [
             "-i"
           ],
@@ -2105,6 +3923,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": true,
@@ -2435,6 +4267,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -2452,6 +4294,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -2692,6 +4548,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -2718,6 +4584,20 @@
           "default": null,
           "help": "Library name within the workdir.",
           "name": "--library",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
           "repeatable": false,
           "required": false,
           "type": "string"
@@ -2981,6 +4861,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -2998,6 +4888,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -3298,6 +5202,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -3338,6 +5252,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -3597,6 +5525,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "help": "Write pose geometry for sdf/pdb-complex.",
           "name": "--include-poses",
@@ -3627,6 +5565,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -3883,6 +5835,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -3900,6 +5862,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -4149,6 +6125,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -4166,6 +6152,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -4293,6 +6293,268 @@
       "summary": "Dump the machine-readable capability description of this CLI."
     },
     {
+      "command": "spolia select export",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "sdf",
+          "enum": [
+            "sdf",
+            "pdb-complex",
+            "pymol"
+          ],
+          "help": "sdf for the fragments, pdb-complex with the receptor, pymol for a viewer script.",
+          "name": "--format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Output path or directory.",
+          "name": "--out",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": 1,
+          "help": "Which set to export, 1 = best.",
+          "name": "--rank",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "A specific selection run.",
+          "name": "--select-key",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "select",
+        "export"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "Export one fragment set for a viewer."
+    },
+    {
       "command": "spolia select ls",
       "idempotent": true,
       "long_running": false,
@@ -4341,6 +6603,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -4368,6 +6640,20 @@
           "repeatable": false,
           "required": false,
           "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -4598,6 +6884,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -4647,6 +6943,20 @@
           ],
           "help": "'hard' can easily return nothing, so the default is 'soft'.",
           "name": "--linkable",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
           "repeatable": false,
           "required": false,
           "type": "string"
@@ -5050,6 +7360,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -5067,6 +7387,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -5263,6 +7597,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -5280,6 +7624,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -5407,6 +7765,227 @@
       "summary": "Report project state and the next valid command (read-only)."
     },
     {
+      "command": "spolia subpockets build",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "subpockets",
+        "build"
+      ],
+      "provides": [
+        "subpockets_defined"
+      ],
+      "requires": [
+        "receptor_prepared"
+      ],
+      "stage": "subpockets",
+      "summary": "Build and inspect the sub-pocket decomposition on its own."
+    },
+    {
       "command": "spolia version",
       "idempotent": true,
       "long_running": false,
@@ -5455,6 +8034,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": false,
+          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "name": "--ignore-tool-versions",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": null,
           "env": "SPOLIA_JOBS",
           "help": "Worker processes; 0 = auto (cgroup-aware).",
@@ -5472,6 +8061,20 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "text",
+            "json"
+          ],
+          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
+          "name": "--log-format",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
         },
         {
           "affects_cache_key": false,
@@ -6788,6 +9391,13 @@
       "exit_code": 7,
       "exit_name": "NO_RESULTS",
       "hint_template": "Every input molecule was filtered out. details.filtered_out_by shows which rule removed how many. Relax that rule (e.g. --mw-max, --heavy-atoms-max) or pass --no-rule-of-three.",
+      "retryable": false
+    },
+    {
+      "code": "NO_MATCHING_POSES",
+      "exit_code": 7,
+      "exit_name": "NO_RESULTS",
+      "hint_template": "The filter matched no cached pose. Check the ids and the mode index against `spolia dock ls --json`; fragment_id is the standardized InChIKey, and --mode-index counts from 0.",
       "retryable": false
     },
     {
