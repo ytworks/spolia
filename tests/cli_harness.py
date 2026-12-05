@@ -64,11 +64,29 @@ def rekey_pose_cache(workdir: Path, library: str = "default") -> int:
     from spolia.config.models import SpoliaConfig
     from spolia.core.paths import Workdir
     from spolia.docking.plan import plan_docks
+    from spolia.receptor.prepare import read_meta
 
     wd = Workdir.resolve(str(workdir))
     con = sqlite3.connect(wd.db)
     con.row_factory = sqlite3.Row
     try:
+        # The receptor and box keys move with the key scheme too, so point the
+        # recorded rows at the receptor this workdir actually prepared. With
+        # no receptor prepared, the rows keep their own keys and only the
+        # ligand and dock keys are rebound.
+        prepared = [
+            meta
+            for d in wd.iter_prepared_receptors()
+            if (meta := read_meta(d / "meta.json"))
+        ]
+        if len(prepared) == 1:
+            con.execute(
+                "UPDATE docks SET receptor_key=?, box_key=?",
+                (
+                    str(prepared[0].get("receptor_key")),
+                    str(prepared[0].get("box_key")),
+                ),
+            )
         scopes = con.execute(
             "SELECT DISTINCT receptor_key, box_key FROM docks"
         ).fetchall()

@@ -129,7 +129,7 @@ def test_search_space_only_holds_stage_b_parameters() -> None:
 @pytest.fixture
 def calibratable(workdir: Path, fixtures: Path) -> Path:
     """A workdir with cached poses, a receptor, and a benchmark derived from them."""
-    from tests.cli_harness import run
+    from tests.cli_harness import rekey_pose_cache, run
 
     from spolia.geometry import heavy_from_pose_row
 
@@ -159,6 +159,16 @@ def calibratable(workdir: Path, fixtures: Path) -> Path:
         str(box["size"]["z"]),
         "--json",
     )
+
+    # Bind the recorded cache to this workdir's receptor and chem stack.
+    run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--json",
+    )
+    rekey_pose_cache(workdir)
 
     con = sqlite3.connect(cache)
     con.row_factory = sqlite3.Row
@@ -280,3 +290,29 @@ def test_calibrate_rejects_a_benchmark_that_was_never_docked(
     res = run("calibrate", "run", "--benchmark", str(bogus), "--json")
     assert res.json["error"]["code"] == "INPUT_UNREADABLE"
     assert "standardized InChIKey" in res.json["error"]["hint"]
+
+
+def test_calibrate_refuses_parameters_its_objective_cannot_see(
+    workdir: Path, calibratable: Path
+) -> None:
+    """The objective is pose recovery inside the shortlist. Weights that act
+    when pairs and sets are scored cannot move it, so a trial's value for them
+    was reported in best_params without having been measured at all."""
+    from tests.cli_harness import run
+
+    from spolia.core.exitcodes import Exit
+
+    res = run(
+        "calibrate",
+        "run",
+        "--benchmark",
+        str(calibratable),
+        "--tune",
+        "overlap_penalty",
+        "--json",
+    )
+    assert res.exit_code == int(Exit.USAGE), res.stdout
+    err = res.json["error"]
+    assert "overlap_penalty" in err["message"]
+    assert "le_blend" in err["hint"]
+    assert "le_blend" in err["details"]["measurable"]

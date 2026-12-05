@@ -15,12 +15,17 @@ import pytest
 
 from spolia.core import hashing as h
 
+#: Frozen at CACHE_KEY_ALGO_VERSION = 2, which was bumped deliberately: the
+#: inputs to dock_key (the seed), the library key (the SMILES column) and the
+#: selection key (the --subpockets-file contents) were wrong, so correcting
+#: them re-keys existing work either way. Bumping the version makes that
+#: explicit instead of letting caches go quietly unreachable.
 GOLDEN = {
-    "library_key": "blake2b:65edd49f0906860cf874496b401f2f14",
-    "ligand_key": "blake2b:e3cdc2d3d42e0321c2fce1662a622a2e",
-    "box_key": "blake2b:1209c762fa22446eaf14bbef7eee8841",
-    "receptor_key": "blake2b:84ed59e9754cec2461cdb301e8431986",
-    "dock_key": "blake2b:1c4e59ebbeb82fda77fb357a4832aa9d",
+    "library_key": "blake2b:13e968f9768679645824b7a0b26ab4ad",
+    "ligand_key": "blake2b:031ba8b5fbeaec6df1258f4f6f3c18b2",
+    "box_key": "blake2b:cb0ecb27b3f675f5458191e95d4c4066",
+    "receptor_key": "blake2b:5298abfd16e9f216a61b9b6a52950a4f",
+    "dock_key": "blake2b:82df42dcc53a7fd16d9d7a32318deb8a",
     "set_merkle_root": "blake2b:aa49cc8d43af9f65d4f4026de0fd06e6",
 }
 GOLDEN_SEED = 490712571
@@ -68,7 +73,7 @@ def test_derive_seed_matches_golden() -> None:
 
 
 def test_algo_version_is_pinned() -> None:
-    assert h.CACHE_KEY_ALGO_VERSION == "1"
+    assert h.CACHE_KEY_ALGO_VERSION == "2"
 
 
 # --- canonicalization properties -------------------------------------------

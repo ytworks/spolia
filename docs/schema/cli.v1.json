@@ -2931,10 +2931,9 @@
           "aliases": [],
           "default": null,
           "enum": [
-            "bindings",
-            "binary"
+            "bindings"
           ],
-          "help": "Docking backend.",
+          "help": "Docking backend. Only the python bindings are implemented; the per-ligand content-derived seeds the reproducibility design rests on cannot be expressed through the executable's --batch.",
           "name": "--engine",
           "repeatable": false,
           "required": false,
@@ -8409,11 +8408,8 @@
               "type": "number"
             },
             "engine": {
+              "const": "bindings",
               "default": "bindings",
-              "enum": [
-                "bindings",
-                "binary"
-              ],
               "title": "Engine",
               "type": "string"
             },

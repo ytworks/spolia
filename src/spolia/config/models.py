@@ -11,7 +11,10 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Engine = Literal["bindings", "binary"]
+#: Only the python bindings dock. A 'binary' value was accepted for a while
+#: and silently used the bindings anyway, which meant --engine binary could
+#: not work in an environment that had only the vina executable.
+Engine = Literal["bindings"]
 Mode = Literal["link", "merge"]
 Sampler = Literal["auto", "bruteforce", "tpe", "nsga2", "random"]
 ScoreFn = Literal["vina", "vinardo", "consensus"]

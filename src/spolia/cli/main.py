@@ -561,8 +561,12 @@ def dock_run(
     engine: str = typer.Option(
         None,
         "--engine",
-        click_type=click.Choice(["bindings", "binary"]),
-        help="Docking backend.",
+        click_type=click.Choice(["bindings"]),
+        help=(
+            "Docking backend. Only the python bindings are implemented; the "
+            "per-ligand content-derived seeds the reproducibility design "
+            "rests on cannot be expressed through the executable's --batch."
+        ),
     ),
     score_fn: str = typer.Option(
         None,

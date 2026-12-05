@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -104,8 +105,18 @@ def key_for(
     ), inputs
 
 
-def run_import(cfg: LibraryImportConfig, *, seed: int = 42) -> ImportResult:
-    """Read, standardize, filter and dedupe. Pure: writes nothing."""
+def run_import(
+    cfg: LibraryImportConfig,
+    *,
+    seed: int = 42,
+    check: Callable[[int], None] | None = None,
+) -> ImportResult:
+    """Read, standardize, filter and dedupe. Pure: writes nothing.
+
+    ``check`` is called once per record with the count read so far, and may
+    raise to abandon the import -- that is how ``--timeout`` bounds a large SD
+    file. Nothing has been written at this point, so raising is safe.
+    """
     paths = _resolve_inputs(cfg)
     key, inputs = key_for(cfg, paths, seed=seed)
     params = {k: getattr(cfg, k) for k in KEY_PARAMS}
@@ -125,6 +136,11 @@ def run_import(cfg: LibraryImportConfig, *, seed: int = 42) -> ImportResult:
             id_property=cfg.id_property,
         ):
             read_count += 1
+            if check is not None:
+                # Per record, not per batch: standardizing one molecule costs
+                # milliseconds, so a monotonic clock read is noise, and a
+                # small input must still honour a small --timeout.
+                check(read_count)
             if cfg.max_records and read_count > cfg.max_records:
                 read_count -= 1
                 break

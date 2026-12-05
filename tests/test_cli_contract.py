@@ -216,3 +216,38 @@ def test_schema_rejects_unknown_command(workdir: Path) -> None:
     res = run("schema", "--command", "no such thing", "--json")
     assert res.exit_code == int(Exit.USAGE)
     assert res.json["error"]["code"] == "INVALID_ARGUMENT"
+
+
+def test_timeout_is_enforced_not_just_parsed(workdir: Path, fixtures: Path) -> None:
+    """``--timeout`` was stored on the context and never read, so an agent with
+    a tool timeout had no way to bound a long run. It is checked between units
+    of work, so what finished is still checkpointed and a re-run resumes."""
+    from spolia.core.exitcodes import Exit
+
+    # Already past the deadline when the first unit of work completes.
+    res = run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--timeout",
+        "0.000001",
+        "--json",
+    )
+    assert res.exit_code == int(Exit.TIMEOUT), res.stdout
+    err = res.json["error"]
+    assert err["code"] == "COMMAND_TIMEOUT"
+    assert err["retryable"] is True
+    assert "--timeout" in err["hint"]
+
+    # A generous timeout must not interfere.
+    ok = run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--timeout",
+        "600",
+        "--json",
+    )
+    assert ok.exit_code == 0, ok.stdout

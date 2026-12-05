@@ -26,8 +26,15 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-#: Bump only on an intentional, breaking change to canonicalization.
-CACHE_KEY_ALGO_VERSION = "1"
+#: Bump only on an intentional, breaking change to how cache keys are formed.
+#:
+#: 2: the inputs several keys are built from were wrong, so their values were
+#: not trustworthy -- ``dock_key`` ignored the seed the workers derive each
+#: ligand seed from, the library key ignored which column the SMILES are read
+#: from, and the selection key ignored the contents of --subpockets-file.
+#: Correcting those re-keys existing work, so the version says so out loud
+#: rather than letting caches go quietly unreachable.
+CACHE_KEY_ALGO_VERSION = "2"
 
 _DIGEST_BYTES = 16
 _FLOAT_FMT = "{:.6f}"

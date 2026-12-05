@@ -10,17 +10,31 @@ from typing import Any
 from spolia.cli.common import Ctx
 from spolia.core.envelope import Counts, Envelope
 
-#: Tuned by default: the weights and cutoffs with the most leverage, and none
+#: Tuned by default: the parameters this objective can actually measure, none
 #: of which invalidate the docking cache.
+#:
+#: The objective is pose recovery inside the shortlist, so only parameters that
+#: change which poses are shortlisted can move it.
 DEFAULT_TUNE = (
     "le_blend",
-    "overlap_penalty",
-    "subpocket_weight",
-    "clash_cutoff",
     "max_affinity",
     "min_in_pocket_frac",
     "per_subpocket",
 )
+
+#: Tunable in principle, but invisible to pose recovery: these act when pairs
+#: and sets are scored, which happens after the shortlist is built. Optimizing
+#: them against this objective produced a flat landscape, and whatever value a
+#: trial happened to carry when some *other* parameter improved the score was
+#: reported in best_params as though it had been measured.
+NOT_MEASURABLE_BY_RECOVERY = {
+    "overlap_penalty": "scores pairs after the shortlist is built",
+    "subpocket_weight": "scores sets after the shortlist is built",
+    "link_weight": "scores sets after the shortlist is built",
+    "merge_bonus": "scores pairs after the shortlist is built",
+    "clash_cutoff": "only affects pair feasibility, not shortlisting",
+    "min_centroid_dist": "only affects pair feasibility, not shortlisting",
+}
 
 
 def run_body(
@@ -72,6 +86,24 @@ def run_body(
         raise InvalidArgument(
             f"Not tunable: {', '.join(unknown)}.",
             details={"unknown": unknown, "allowed": sorted(cal.SEARCH_SPACE)},
+        )
+    inert = [name for name in tune if name in NOT_MEASURABLE_BY_RECOVERY]
+    if inert:
+        raise InvalidArgument(
+            "Pose recovery cannot measure "
+            + ", ".join(f"{n} ({NOT_MEASURABLE_BY_RECOVERY[n]})" for n in inert)
+            + ".",
+            details={
+                "requested": inert,
+                "reasons": {n: NOT_MEASURABLE_BY_RECOVERY[n] for n in inert},
+                "measurable": list(DEFAULT_TUNE),
+            },
+            hint=(
+                "Tune what the objective can see: spolia calibrate run "
+                "--benchmark <file.json> "
+                + " ".join(f"--tune {n}" for n in DEFAULT_TUNE)
+                + " --json"
+            ),
         )
     tuning = list(tune or DEFAULT_TUNE)
 

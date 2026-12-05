@@ -94,6 +94,13 @@ rather than on "a stage failed".
 `--force` is never cascaded across stages: use `--force-stage <stage>` to redo
 exactly one. Forcing everything would re-dock the whole library.
 
+`select` answers about one library: the one named by `[dock] library`, or the
+imported library when that is unset. It reads only the poses docked for that
+manifest under the current dock parameters, so a workdir holding poses from an
+earlier library needs that library imported before selection can see them. If
+nothing is in scope it exits 5 (PRECONDITION) rather than selecting whatever
+else the pose database holds.
+
 ## 6. Getting the result out
 
 `spolia report build --json` writes the artifacts: `report.json` is the machine
@@ -112,8 +119,12 @@ spolia dock run --jobs 0 --json > dock.json 2> dock.log &
 spolia dock status --json          # poll; works regardless of how it started
 ```
 
-If your tool invocation has a hard timeout, use `--shard I/N`: it turns one
-unbounded call into N bounded ones. Shards are a stable hash partition, so they
+`--timeout <seconds>` bounds the whole call: it is checked between units of
+work -- between ligands, between stages, between trials -- and exits 8 with
+everything finished so far already checkpointed, so re-running resumes.
+
+If your tool invocation has a hard timeout, use `--shard I/N` as well: it turns
+one unbounded call into N bounded ones. Shards are a stable hash partition, so they
 never overlap and together cover everything.
 
 ```bash
@@ -188,9 +199,9 @@ Read this before reporting findings to a human.
 - **Read `result.search.optimality` before reporting a set as "the best".**
   `proven` means the encoded space was enumerated, so the set is optimal
   *within the shortlist* — only the top `--per-subpocket` poses per sub-pocket
-  were considered, never the whole library. `not_proven` means a sampler
-  searched part of the space and found this; it may not be the best that
-  exists.
+  (plus the shortlisted poses no sub-pocket claims) were considered, never the
+  whole library. `not_proven` means a sampler searched part of the space and
+  found this; it may not be the best that exists.
 - Three warnings qualify the answer and all of them exit 0, so you must read
   them rather than rely on the exit code: `OPTUNA_NOT_EXHAUSTIVE` (no proof),
   `OPTUNA_UNDER_BUDGETED` (raise `--trials`), and

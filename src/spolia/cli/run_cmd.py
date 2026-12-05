@@ -179,6 +179,9 @@ def run_body(
             )
             ctx.log(f"==> {stage}: skipped ({blocked[stage]})", level=0)
             continue
+        # A whole-run --timeout is checked between stages, so the stages that
+        # did finish keep their results.
+        ctx.check_deadline(done=ok + failed, total=len(planned))
         ctx.log(f"==> {stage}", level=0)
         stage_ctx = _stage_ctx(ctx, stage, forced)
         try:

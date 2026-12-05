@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -134,8 +135,14 @@ def run_search(
     diversity_jaccard: float = 0.5,
     storage: str | None = None,
     study_name: str | None = None,
+    check: Callable[[int], None] | None = None,
 ) -> SearchResult:
-    """Search the space and return the best feasible sets."""
+    """Search the space and return the best feasible sets.
+
+    ``check`` is called after each trial with the number completed, and may
+    raise to abandon the search -- that is how ``--timeout`` bounds an
+    exhaustive run over a large space.
+    """
     import optuna
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -197,7 +204,12 @@ def run_search(
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            study.optimize(objective, n_trials=budget, n_jobs=1)
+            callbacks = (
+                [lambda study, trial: check(len(study.trials))]
+                if check is not None
+                else None
+            )
+            study.optimize(objective, n_trials=budget, n_jobs=1, callbacks=callbacks)
         exhausted = sampler == "bruteforce"
     except RuntimeError as exc:
         # BruteForceSampler raises once the space is covered in some versions.

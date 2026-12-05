@@ -66,7 +66,11 @@ def import_body(ctx: Ctx) -> Envelope:
         return env
 
     ctx.log(f"importing {len(paths)} file(s) into library {name!r}", level=0)
-    result = run_import(cfg, seed=ctx.config.project.seed)
+    result = run_import(
+        cfg,
+        seed=ctx.config.project.seed,
+        check=lambda read: ctx.check_deadline(done=read, total=0),
+    )
     ctx.workdir.ensure()
     written = persist(
         result,
@@ -276,6 +280,9 @@ def prepare_body(ctx: Ctx) -> Envelope:
             failures.append(result)
         else:
             prepared.append(result)
+        # Between ligands: each prepared file is already on disk, so a
+        # timeout here loses nothing and a re-run resumes.
+        ctx.check_deadline(done=len(prepared) + len(failures), total=len(todo))
 
     total_ok = len(prepared) + len(cached)
     env.counts = Counts(

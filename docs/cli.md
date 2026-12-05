@@ -410,7 +410,7 @@ Long running: background it and poll with `spolia dock status --json`.
 | `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--energy-range` | number |  | yes | Max kcal/mol above the best pose to retain. |
-| `--engine` | string (bindings/binary) |  | yes | Docking backend. |
+| `--engine` | string (bindings) |  | yes | Docking backend. Only the python bindings are implemented; the per-ligand content-derived seeds the reproducibility design rests on cannot be expressed through the executable's --batch. |
 | `--exhaustiveness` | integer |  | yes | Vina search effort. See docs/benchmarks.md for why 16. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |

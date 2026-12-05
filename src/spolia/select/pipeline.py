@@ -8,7 +8,7 @@ instead of hours.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -210,6 +210,7 @@ def run(
     storage: str | None = None,
     study_name: str | None = None,
     dock_keys: Collection[str] | None = None,
+    check: Callable[[int], None] | None = None,
 ) -> SelectOutcome:
     """Run Stage B end to end.
 
@@ -405,6 +406,7 @@ def run(
         diversity_jaccard=cfg.diversity_jaccard,
         storage=storage,
         study_name=study_name,
+        check=check,
     )
     warnings_out.extend(search.warnings)
 

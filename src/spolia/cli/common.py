@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import traceback
 import warnings
 from collections.abc import Callable
@@ -70,6 +71,40 @@ class Ctx:
     schema_version: str = "1"
     timeout: float | None = None
     log_format: str = "text"
+    #: ``time.monotonic()`` value past which the command must stop. Derived
+    #: from ``--timeout`` when the context is built.
+    deadline: float | None = None
+
+    def time_left(self) -> float | None:
+        """Seconds remaining, or None when no --timeout was given."""
+        if self.deadline is None:
+            return None
+        import time
+
+        return self.deadline - time.monotonic()
+
+    def check_deadline(self, *, done: int = 0, total: int = 0) -> None:
+        """Stop at the --timeout the caller gave.
+
+        Called between units of work, never inside one: everything finished so
+        far is already checkpointed, so a timeout is resumable rather than
+        destructive. ``--timeout`` used to be parsed and then ignored, which
+        left an agent with a tool timeout no way to bound a long run.
+        """
+        left = self.time_left()
+        if left is None or left > 0:
+            return
+        from spolia.core.errors import CommandTimeout
+
+        raise CommandTimeout(
+            f"The --timeout of {self.timeout}s was exceeded.",
+            details={
+                "timeout_s": self.timeout,
+                "command": self.command,
+                "done": done,
+                "total": total,
+            },
+        )
 
     @property
     def emit_json(self) -> bool:
@@ -216,6 +251,11 @@ def build_ctx(
         argv_digest=digest(sys.argv[1:]),
         schema_version=schema_version,
         timeout=uni.get("timeout"),
+        deadline=(
+            time.monotonic() + float(uni["timeout"])
+            if uni.get("timeout") is not None
+            else None
+        ),
         # JSON progress when asked, and by default whenever stdout is JSON:
         # an agent capturing stderr wants structured lines, not a prose log.
         log_format=uni.get("log_format") or ("json" if output == "json" else "text"),

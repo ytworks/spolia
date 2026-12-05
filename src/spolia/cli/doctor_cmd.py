@@ -67,19 +67,18 @@ def body(ctx: Ctx) -> Envelope:
     # --- docking backends ---
     exe = vina_binary(ctx.config.dock.vina_bin)
     checks["vina"] = {
-        "ok": bool(exe) or bindings_available(),
+        "ok": bindings_available(),
         "binary_path": exe,
         "binary_version": vina_binary_version(ctx.config.dock.vina_bin) if exe else None,
         "bindings_importable": bindings_available(),
         "package_version": package_version("vina"),
         "configured_engine": ctx.config.dock.engine,
     }
-    if not checks["vina"]["ok"]:
-        problems.append("no usable vina backend (neither binary nor python bindings)")
-    elif ctx.config.dock.engine == "bindings" and not bindings_available():
-        problems.append("engine=bindings but the vina python bindings do not import")
-    elif ctx.config.dock.engine == "binary" and not exe:
-        problems.append("engine=binary but no vina executable is on PATH")
+    # Docking needs the python bindings: they are the only implemented
+    # backend. The executable is reported because it is useful for checking a
+    # version and for scoring by hand, not because spolia can dock with it.
+    if not bindings_available():
+        problems.append("no usable vina backend: the python bindings do not import")
 
     # --- python packages ---
     pkgs = {}
@@ -150,9 +149,8 @@ def body(ctx: Ctx) -> Envelope:
                 "bakes these in."
             ),
             "no usable vina": (
-                "Install a backend: pip install 'spolia[vina]' for the python "
-                "bindings, or put a vina executable on PATH and pass "
-                "--engine binary."
+                "Install the python bindings: pip install 'spolia[vina]', or "
+                "use the spolia container, which bundles them."
             ),
             "missing chemistry": "Run: pip install 'spolia[chem]'",
             "exceeds the cgroup quota": (

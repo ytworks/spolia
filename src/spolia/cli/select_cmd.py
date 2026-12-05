@@ -197,6 +197,7 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
             compare=compare,
             bruteforce_budget=cfg.bruteforce_budget,
             dock_keys=scope,
+            check=lambda trials: ctx.check_deadline(done=trials, total=0),
         )
     finally:
         con.close()

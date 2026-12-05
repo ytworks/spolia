@@ -367,6 +367,8 @@ def run_body(ctx: Ctx) -> Envelope:
                                 "error": (result.error or "")[:300],
                             }
                         )
+                # Between ligands, where the last one is already committed.
+                ctx.check_deadline(done=ok + fail, total=len(tasks))
                 if (ok + fail) % cfg.checkpoint_every == 0 or (
                     time.monotonic() - last_log > 5.0
                 ):
