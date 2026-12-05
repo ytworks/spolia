@@ -605,3 +605,64 @@ def test_status_rejects_a_report_whose_files_are_gone(
     )
     gone = run("status", "--json").json["result"]["stages"]["report"]
     assert gone["state"] != "ready", gone
+
+
+def test_an_empty_shard_is_finished_before_any_pose_database_exists(
+    workdir: Path, fixtures: Path
+) -> None:
+    """An empty shard never creates a pose database, so requiring one first
+    left a fresh workdir being told to run the same empty shard for ever:
+    ``status`` -> ``dock run`` (noop) -> ``status`` made no progress."""
+    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    assert (
+        run(
+            "receptor",
+            "prepare",
+            "--pdb",
+            str(fixtures / "receptor" / "pocket.pdb"),
+            "--center-x",
+            str(box["center"]["x"]),
+            "--center-y",
+            str(box["center"]["y"]),
+            "--center-z",
+            str(box["center"]["z"]),
+            "--size-x",
+            str(box["size"]["x"]),
+            "--size-y",
+            str(box["size"]["y"]),
+            "--size-z",
+            str(box["size"]["z"]),
+            "--json",
+        ).exit_code
+        == 0
+    )
+    assert (
+        run(
+            "library",
+            "import",
+            "--input",
+            str(fixtures / "library" / "fragments40.smi"),
+            "--json",
+        ).exit_code
+        == 0
+    )
+    assert run("library", "prepare", "--json").exit_code == 0
+    assert not workdir.joinpath("db", "spolia.sqlite").is_file(), (
+        "nothing has docked yet, so there must be no pose database"
+    )
+
+    # A shard that holds none of the 30 fragments.
+    empty = next(
+        index
+        for index in range(64)
+        if run("dock", "run", "--shard", f"{index}/64", "--json")
+        .json["result"]
+        .get("note")
+    )
+    (workdir / "spolia.toml").write_text(f'[dock]\nshard = "{empty}/64"\n')
+
+    before = run("status", "--json")
+    dock = before.json["result"]["stages"]["dock"]
+    assert dock["state"] == "ready", dock
+    nxt = [c["command"] for c in before.json["result"]["next_commands"]]
+    assert not any("dock run" in c for c in nxt), nxt

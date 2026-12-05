@@ -236,8 +236,6 @@ def _dock_status(
     st = StageStatus(name="dock")
     if prepare.state is StageState.MISSING or receptor.state is StageState.MISSING:
         return st
-    if not wd.db.is_file():
-        return st
     meta = _resolved_receptor(wd, cfg)
     if meta is None:
         st.reason = "receptor_ambiguous"
@@ -255,6 +253,25 @@ def _dock_status(
     except Exception:
         # status must never fail: an unreadable manifest is the library
         # stage's problem to report, not this one's.
+        return st
+
+    # Before the database: an empty shard has nothing to dock and therefore
+    # never creates one, so requiring a database first left a new workdir
+    # being told to run the same empty shard for ever.
+    if full_plan.docks and not plan.docks:
+        st.state = StageState.READY
+        st.reason = "no ligand falls in this shard"
+        st.detail = {
+            "library": plan.library,
+            "receptor_key": rk,
+            "box_key": bk,
+            "expected": 0,
+            "docked": 0,
+            "poses": 0,
+        }
+        return st
+
+    if not wd.db.is_file():
         return st
 
     con = db.connect(wd.db, read_only=True)
@@ -278,10 +295,6 @@ def _dock_status(
         "poses": sum(state.poses for state in counts.values()),
     }
     if expected == 0:
-        # Nothing assigned to this shard: that is finished, not missing.
-        if full_plan.docks:
-            st.state = StageState.READY
-            st.reason = "no ligand falls in this shard"
         return st
     if done == 0:
         return st

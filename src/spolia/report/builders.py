@@ -51,7 +51,10 @@ class ReportInputs:
     comparison: dict[str, Any] | None
     warnings: list[dict[str, str]]
     receptor: dict[str, Any]
-    library: str
+    #: None when the selection does not record which library it was about and
+    #: the current configuration cannot establish it. Every format has to say
+    #: so rather than assume a name.
+    library: str | None
     spolia_version: str
     title: str | None = None
 
@@ -61,7 +64,7 @@ class ReportInputs:
         payload: dict[str, Any],
         *,
         receptor: dict[str, Any],
-        library: str,
+        library: str | None,
         spolia_version: str,
         title: str | None = None,
     ) -> ReportInputs:
@@ -338,7 +341,7 @@ code {{ font:13px/1.4 ui-monospace,monospace; }}
 <h1>{title}</h1>
 <p class=meta>spolia {html.escape(inputs.spolia_version)} &middot;
 {datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")} &middot;
-library <code>{html.escape(inputs.library)}</code></p>
+library <code>{html.escape(inputs.library or "unknown")}</code></p>
 
 <h2>What this is, and is not</h2>
 <ul class=caveats>{caveats}</ul>
