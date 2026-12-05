@@ -49,7 +49,7 @@ spolia 0.1.0, envelope schema 1.
 | `POSES_NOT_CACHED` | 5 `PRECONDITION` | no | Run: spolia dock run --json |
 | `RECEPTOR_AMBIGUOUS` | 5 `PRECONDITION` | no | More than one prepared receptor exists. Pass --receptor <name> using a name from details.available. |
 | `RECEPTOR_NOT_PREPARED` | 5 `PRECONDITION` | no | Run: spolia receptor prepare --pdb <receptor.pdb> --center-x <X> --center-y <Y> --center-z <Z> --size-x <A> --size-y <B> --size-z <C> --json |
-| `RECEPTOR_TEMPLATE_MISMATCH` | 4 `INPUT_DATA` | no | Meeko could not match the residues in details.bad_residues. Retry with `--allow-bad-res` to skip them, `--delete-residue <CHAIN:RESNUM>` to drop them, `--keep-hetero <RESNAME>` to parameterize a cofactor or metal, or `--altloc A` if the entry has alternate locations. Ask the human which is correct for this structure before guessing. |
+| `RECEPTOR_TEMPLATE_MISMATCH` | 4 `INPUT_DATA` | no | Meeko could not match the residues in details.bad_residues. In order of preference: `--delete-residue <CHAIN:RESNUM>` drops exactly the residues you name; `--delete-bad-res-outside-box <A>` drops unmatched residues that far outside the box while still failing on ones near it; `--delete-bad-res` drops every unmatched residue, including ones lining the pocket, so use it last. Also consider `--altloc A` if the entry has alternate locations. Ask the human which is right for this structure before deleting anything near the binding site. |
 | `SCHEMA_VERSION_UNSUPPORTED` | 13 `SCHEMA_MISMATCH` | no | This build supports the versions in details.supported. Request one of those via --schema-version, or upgrade spolia. |
 | `STAGE_NOT_READY` | 5 `PRECONDITION` | no | Run the command in details.required_command first, or inspect project state with: spolia status --json |
 | `UNKNOWN_OPTION` | 2 `USAGE` | no | Use a flag from details.did_you_mean, or list every valid flag with: spolia schema --command '<group> <verb>' --json |
@@ -278,6 +278,70 @@ Long running: background it and poll with `spolia dock status --json`.
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--timeout-per-ligand` | number |  |  | Per-ligand wall clock in seconds. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia receptor ls`
+
+List receptors prepared in this workdir.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia receptor prepare`
+
+Convert a receptor PDB plus a box into a docking-ready PDBQT.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--add-templates` | string |  |  | Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable). |
+| `--altloc` | string (first/A/B/none) |  | yes | Alternate-location policy. |
+| `--center-x` | number |  | yes | Box center X. Ask the human; spolia never infers it. |
+| `--center-y` | number |  | yes | Box center Y. |
+| `--center-z` | number |  | yes | Box center Z. |
+| `--chain` | string |  | yes | Keep only this chain (repeatable). |
+| `--charge-model` | string (gasteiger/zero/read) |  | yes | Receptor partial-charge model. |
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--delete-bad-res` | boolean |  |  | Drop every residue Meeko cannot template. Cannot help a mid-chain residue; prefer --delete-residue. |
+| `--delete-bad-res-outside-box` | number |  |  | Drop unmatched residues more than this many Angstrom outside the box, still failing on ones near it. |
+| `--delete-residue` | string |  | yes | Drop this residue, as CHAIN:RESNUM (repeatable). The only recovery that works for a mid-chain residue. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--flex-residue` | string |  | yes | Make this residue flexible, as CHAIN:RESNUM (repeatable). |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--keep-hetero` | string |  | yes | Retain this HETATM residue name, e.g. ZN (repeatable). |
+| `--keep-waters` | boolean |  | yes | Retain water molecules. |
+| `--name` | string |  |  | Label for this receptor. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pdb` | string |  | yes | Receptor PDB or mmCIF path. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--size-x` | number |  | yes | Box size X in Angstrom. |
+| `--size-y` | number |  | yes | Box size Y in Angstrom. |
+| `--size-z` | number |  | yes | Box size Z in Angstrom. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |

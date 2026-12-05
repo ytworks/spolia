@@ -78,10 +78,13 @@ part and it runs once. **Stage B** selects the best k-fragment set from those
 cached poses with no re-docking, so changing a scoring weight or `--set-size`
 re-runs in seconds rather than hours.
 
-Fragments get `--exhaustiveness 32` (they are cheap) and
-`--num-modes 20 --energy-range 5.0` rather than Vina's defaults, because the
-defaults truncate by energy and discard exactly the alternative-site poses a
-coverage objective exists to find.
+Fragments get `--num-modes 20 --energy-range 5.0` rather than Vina's
+defaults, because the defaults truncate by energy and discard exactly the
+alternative-site poses a coverage objective exists to find.
+`--exhaustiveness` defaults to 16 on the strength of a measurement rather than
+a hunch: 32 bought a mean of 0.001 kcal/mol over 8 across eight probe
+fragments while costing 3.9x the compute. See
+[`docs/benchmarks.md`](docs/benchmarks.md).
 
 ## Scientific caveats
 

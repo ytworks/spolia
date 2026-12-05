@@ -105,27 +105,45 @@ class Workdir:
     def receptor_cache(self) -> Path:
         return self.root / "cache" / "receptors"
 
-    def receptor_dir(self, receptor_key: str) -> Path:
-        return self.receptor_cache / short(receptor_key)
+    def receptor_dir(self, receptor_key: str, box_key: str) -> Path:
+        """Keyed by receptor *and* box.
 
-    def receptor_pdbqt(self, receptor_key: str) -> Path:
-        return self.receptor_dir(receptor_key) / "receptor.pdbqt"
+        The PDBQT can genuinely depend on the box -- Meeko's
+        ``--delete_bad_res_from_box_radius`` decides what to drop relative to
+        it -- and keying on the receptor alone would let one box's output
+        silently overwrite another's.
+        """
+        return self.receptor_cache / short(receptor_key) / short(box_key)
 
-    def receptor_clean_pdb(self, receptor_key: str) -> Path:
-        return self.receptor_dir(receptor_key) / "clean.pdb"
+    def receptor_pdbqt(self, receptor_key: str, box_key: str) -> Path:
+        return self.receptor_dir(receptor_key, box_key) / "receptor.pdbqt"
 
-    def receptor_flex_pdbqt(self, receptor_key: str) -> Path:
-        return self.receptor_dir(receptor_key) / "flex.pdbqt"
+    def receptor_clean_pdb(self, receptor_key: str, box_key: str) -> Path:
+        return self.receptor_dir(receptor_key, box_key) / "clean.pdb"
 
-    def receptor_meta(self, receptor_key: str) -> Path:
-        return self.receptor_dir(receptor_key) / "meta.json"
+    def receptor_flex_pdbqt(self, receptor_key: str, box_key: str) -> Path:
+        return self.receptor_dir(receptor_key, box_key) / "receptor_flex.pdbqt"
+
+    def receptor_meta(self, receptor_key: str, box_key: str) -> Path:
+        return self.receptor_dir(receptor_key, box_key) / "meta.json"
 
     def maps_dir(self, receptor_key: str, box_key: str) -> Path:
-        """Affinity maps depend on receptor *and* box, hence both keys."""
-        return self.receptor_dir(receptor_key) / "maps" / short(box_key)
+        return self.receptor_dir(receptor_key, box_key) / "maps"
 
     def maps_prefix(self, receptor_key: str, box_key: str) -> Path:
         return self.maps_dir(receptor_key, box_key) / "receptor"
+
+    def iter_prepared_receptors(self) -> list[Path]:
+        """Every prepared (receptor, box) directory holding a PDBQT."""
+        if not self.receptor_cache.is_dir():
+            return []
+        return sorted(
+            d
+            for rec in self.receptor_cache.iterdir()
+            if rec.is_dir()
+            for d in rec.iterdir()
+            if d.is_dir() and (d / "receptor.pdbqt").is_file()
+        )
 
     # --- derived numeric views (throwaway) ---
     def derived_dir(self, shortlist_key: str) -> Path:

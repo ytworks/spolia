@@ -76,7 +76,7 @@ Hint: Ask the human for the path to a downloaded Enamine fragment SD file, then 
 
 Retryable: no
 
-Hint: Meeko could not match the residues in details.bad_residues. Retry with `--allow-bad-res` to skip them, `--delete-residue <CHAIN:RESNUM>` to drop them, `--keep-hetero <RESNAME>` to parameterize a cofactor or metal, or `--altloc A` if the entry has alternate locations. Ask the human which is correct for this structure before guessing.
+Hint: Meeko could not match the residues in details.bad_residues. In order of preference: `--delete-residue <CHAIN:RESNUM>` drops exactly the residues you name; `--delete-bad-res-outside-box <A>` drops unmatched residues that far outside the box while still failing on ones near it; `--delete-bad-res` drops every unmatched residue, including ones lining the pocket, so use it last. Also consider `--altloc A` if the entry has alternate locations. Ask the human which is right for this structure before deleting anything near the binding site.
 
 ## Exit 5 - `PRECONDITION`
 

@@ -155,6 +155,57 @@ def _prepare_status(wd: Workdir, cfg: SpoliaConfig, library: StageStatus) -> Sta
     return st
 
 
+def _receptor_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
+    """Readiness of ``receptor prepare``, read from disk rather than config.
+
+    A receptor prepared earlier -- possibly with the box passed as flags rather
+    than written to spolia.toml -- is still prepared, so this reports what
+    exists on disk and only calls it stale when the configured box genuinely
+    does not match any of it.
+    """
+    from spolia.receptor.prepare import read_meta
+
+    st = StageStatus(name="receptor-prepare")
+    prepared: list[dict[str, object]] = []
+    for d in wd.iter_prepared_receptors():
+        meta = read_meta(d / "meta.json")
+        if meta:
+            prepared.append(meta)
+
+    if not prepared:
+        if not cfg.receptor.box.is_complete:
+            st.reason = "box_not_provided"
+        elif cfg.receptor.pdb is None:
+            st.reason = "pdb_not_configured"
+        return st
+
+    st.detail = {
+        "prepared": len(prepared),
+        "receptors": [
+            {
+                "receptor_key": m.get("receptor_key"),
+                "box_key": m.get("box_key"),
+                "pdb": m.get("pdb"),
+                "atoms": m.get("atoms"),
+            }
+            for m in prepared[:5]
+        ],
+    }
+    st.key = str(prepared[0].get("receptor_key") or "")
+    st.state = StageState.READY
+
+    # If the current config names a complete box, check it matches something.
+    if cfg.receptor.box.is_complete and cfg.receptor.pdb is not None:
+        from spolia.core.hashing import box_key as make_box_key
+
+        wanted = make_box_key(center=cfg.receptor.box.center, size=cfg.receptor.box.size)
+        if not any(m.get("box_key") == wanted for m in prepared):
+            st.state = StageState.STALE
+            st.reason = "box_changed"
+            st.changed_params = ["receptor.box"]
+    return st
+
+
 def collect(
     wd: Workdir,
     cfg: SpoliaConfig,
@@ -168,13 +219,7 @@ def collect(
     stages["library-import"] = _library_status(wd, cfg)
     stages["library-prepare"] = _prepare_status(wd, cfg, stages["library-import"])
 
-    # Receptor readiness is a file question until M2 lands the real prep.
-    rec = stages["receptor-prepare"]
-    if not cfg.receptor.box.is_complete:
-        rec.state = StageState.MISSING
-        rec.reason = "box_not_provided"
-    elif wd.receptor_cache.is_dir() and any(wd.receptor_cache.glob("*/receptor.pdbqt")):
-        rec.state = StageState.READY
+    stages["receptor-prepare"] = _receptor_status(wd, cfg)
 
     lock = read_lock(wd)
     provided = {

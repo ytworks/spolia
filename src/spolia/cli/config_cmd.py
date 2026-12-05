@@ -74,7 +74,7 @@ keep_waters = false
 
 [dock]
 engine = "bindings"       # long-lived workers; per-ligand content-derived seeds
-exhaustiveness = 32       # fragments are cheap
+exhaustiveness = 16       # measured: 32 buys ~0.001 kcal/mol for 3.9x cost
 num_modes = 20            # not Vina's default 9: keeps alternative-site poses
 energy_range = 5.0        # not Vina's default 3.0
 score_fn = "vina"         # or "vinardo" / "consensus"

@@ -223,6 +223,112 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
+receptor_app = _app(
+    help="Prepare a receptor PDBQT from a PDB and a human-supplied box.",
+    cls=_GroupRequiringVerb,
+)
+app.add_typer(receptor_app, name="receptor")
+
+
+@receptor_app.command("prepare")
+def receptor_prepare(
+    pdb: str = typer.Option(None, "--pdb", help="Receptor PDB or mmCIF path."),
+    name: str = typer.Option(None, "--name", help="Label for this receptor."),
+    center_x: float = typer.Option(
+        None, "--center-x", help="Box center X. Ask the human; spolia never infers it."
+    ),
+    center_y: float = typer.Option(None, "--center-y", help="Box center Y."),
+    center_z: float = typer.Option(None, "--center-z", help="Box center Z."),
+    size_x: float = typer.Option(None, "--size-x", help="Box size X in Angstrom."),
+    size_y: float = typer.Option(None, "--size-y", help="Box size Y in Angstrom."),
+    size_z: float = typer.Option(None, "--size-z", help="Box size Z in Angstrom."),
+    chain: list[str] = typer.Option(
+        None, "--chain", help="Keep only this chain (repeatable)."
+    ),
+    keep_waters: bool = typer.Option(
+        None, "--keep-waters/--no-keep-waters", help="Retain water molecules."
+    ),
+    keep_hetero: list[str] = typer.Option(
+        None,
+        "--keep-hetero",
+        help="Retain this HETATM residue name, e.g. ZN (repeatable).",
+    ),
+    altloc: str = typer.Option(
+        None,
+        "--altloc",
+        click_type=click.Choice(["first", "A", "B", "none"]),
+        help="Alternate-location policy.",
+    ),
+    charge_model: str = typer.Option(
+        None,
+        "--charge-model",
+        click_type=click.Choice(["gasteiger", "zero", "read"]),
+        help="Receptor partial-charge model.",
+    ),
+    delete_residues: list[str] = typer.Option(
+        None,
+        "--delete-residue",
+        help="Drop this residue, as CHAIN:RESNUM (repeatable). The only recovery that works for a mid-chain residue.",
+    ),
+    delete_bad_res: bool = typer.Option(
+        None,
+        "--delete-bad-res/--no-delete-bad-res",
+        help="Drop every residue Meeko cannot template. Cannot help a mid-chain residue; prefer --delete-residue.",
+    ),
+    delete_bad_res_outside_box: float = typer.Option(
+        None,
+        "--delete-bad-res-outside-box",
+        help="Drop unmatched residues more than this many Angstrom outside the box, still failing on ones near it.",
+    ),
+    add_templates: list[str] = typer.Option(
+        None,
+        "--add-templates",
+        help="Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable).",
+    ),
+    flex_residue: list[str] = typer.Option(
+        None,
+        "--flex-residue",
+        help="Make this residue flexible, as CHAIN:RESNUM (repeatable).",
+    ),
+) -> None:
+    """Convert a receptor PDB plus a box into a docking-ready PDBQT."""
+    from spolia.cli.receptor_cmd import prepare_body
+
+    run_command(
+        click.get_current_context(),
+        "receptor prepare",
+        prepare_body,
+        flag_map={
+            "pdb": "receptor.pdb",
+            "name": "receptor.name",
+            "center_x": "receptor.box.center_x",
+            "center_y": "receptor.box.center_y",
+            "center_z": "receptor.box.center_z",
+            "size_x": "receptor.box.size_x",
+            "size_y": "receptor.box.size_y",
+            "size_z": "receptor.box.size_z",
+            "chain": "receptor.chain",
+            "keep_waters": "receptor.keep_waters",
+            "keep_hetero": "receptor.keep_hetero",
+            "altloc": "receptor.altloc",
+            "charge_model": "receptor.charge_model",
+            "delete_residues": "receptor.delete_residues",
+            "delete_bad_res": "receptor.delete_bad_res",
+            "delete_bad_res_outside_box": "receptor.delete_bad_res_outside_box",
+            "add_templates": "receptor.add_templates",
+            "flex_residue": "receptor.flex_residue",
+        },
+    )
+
+
+@receptor_app.command("ls")
+def receptor_ls() -> None:
+    """List receptors prepared in this workdir."""
+    from spolia.cli.receptor_cmd import ls_body
+
+    run_command(click.get_current_context(), "receptor ls", ls_body)
+
+
 library_app = _app(
     help="Import an Enamine SD file and prepare fragments for docking.",
     cls=_GroupRequiringVerb,

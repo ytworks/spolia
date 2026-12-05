@@ -144,7 +144,32 @@ class ReceptorConfig(_Base):
     model: int = Field(1, ge=1)
     charge_model: Literal["gasteiger", "zero", "read"] = "gasteiger"
     delete_residues: list[str] = Field(default_factory=list)
-    allow_bad_res: bool = False
+    delete_bad_res: bool = Field(
+        False,
+        description=(
+            "Delete residues Meeko cannot match to a template instead of "
+            "failing (Meeko's -x). Note: Meeko's --allow_bad_res is a hidden "
+            "no-op alias and does not do this."
+        ),
+    )
+    delete_bad_res_outside_box: float | None = Field(
+        None,
+        gt=0,
+        description=(
+            "Delete unmatched residues whose centre of mass is more than this "
+            "many Angstrom outside the box, while still failing on unmatched "
+            "residues near it. Safer than delete_bad_res for a truncated "
+            "structure."
+        ),
+    )
+    add_templates: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Extra residue templates for Meeko, as a JSON path or "
+            "'RESNAME:file.sdf'. The only way to parameterize a modified or "
+            "mid-chain non-standard residue rather than deleting it."
+        ),
+    )
     flex_residue: list[str] = Field(default_factory=list)
     box: BoxConfig = Field(default_factory=BoxConfig)
 
@@ -156,7 +181,17 @@ class DockConfig(_Base):
     vina_bin: str | None = None
     score_fn: ScoreFn = "vina"
     exhaustiveness: int = Field(
-        32, ge=1, le=512, description="Fragments are cheap; 32 gives stable top poses."
+        16,
+        ge=1,
+        le=512,
+        description=(
+            "16, measured rather than assumed: across 8 probe fragments, "
+            "exhaustiveness 32 improved the best score by a mean of 0.001 "
+            "kcal/mol (worst case 0.006) over exhaustiveness 8 while costing "
+            "3.9x the compute -- two orders of magnitude below the 0.5 kcal/mol "
+            "threshold at which a difference could mean anything. 16 keeps a 2x "
+            "margin for flexible fragments. See docs/benchmarks.md."
+        ),
     )
     num_modes: int = Field(
         20,

@@ -1886,6 +1886,591 @@
       "summary": "Generate 3D conformers and PDBQT files for an imported library."
     },
     {
+      "command": "spolia receptor ls",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "receptor",
+        "ls"
+      ],
+      "provides": [],
+      "requires": [],
+      "stage": null,
+      "summary": "List receptors prepared in this workdir."
+    },
+    {
+      "command": "spolia receptor prepare",
+      "idempotent": true,
+      "long_running": false,
+      "options": [
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable).",
+          "name": "--add-templates",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "first",
+            "A",
+            "B",
+            "none"
+          ],
+          "help": "Alternate-location policy.",
+          "name": "--altloc",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Box center X. Ask the human; spolia never infers it.",
+          "name": "--center-x",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Box center Y.",
+          "name": "--center-y",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Box center Z.",
+          "name": "--center-z",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Keep only this chain (repeatable).",
+          "name": "--chain",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "gasteiger",
+            "zero",
+            "read"
+          ],
+          "help": "Receptor partial-charge model.",
+          "name": "--charge-model",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_CONFIG",
+          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
+          "name": "--config",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Drop every residue Meeko cannot template. Cannot help a mid-chain residue; prefer --delete-residue.",
+          "name": "--delete-bad-res",
+          "negation": [
+            "--no-delete-bad-res"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Drop unmatched residues more than this many Angstrom outside the box, still failing on ones near it.",
+          "name": "--delete-bad-res-outside-box",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Drop this residue, as CHAIN:RESNUM (repeatable). The only recovery that works for a mid-chain residue.",
+          "name": "--delete-residue",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Validate and plan; write nothing at all.",
+          "name": "--dry-run",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Make this residue flexible, as CHAIN:RESNUM (repeatable).",
+          "name": "--flex-residue",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Ignore the cache for this command's stage only.",
+          "name": "--force",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Map exit 10 (PARTIAL) to 0.",
+          "name": "--ignore-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_JOBS",
+          "help": "Worker processes; 0 = auto (cgroup-aware).",
+          "name": "--jobs",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force one JSON envelope on stdout.",
+          "name": "--json",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Retain this HETATM residue name, e.g. ZN (repeatable).",
+          "name": "--keep-hetero",
+          "repeatable": true,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Retain water molecules.",
+          "name": "--keep-waters",
+          "negation": [
+            "--no-keep-waters"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Label for this receptor.",
+          "name": "--name",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "auto",
+          "enum": [
+            "auto",
+            "json",
+            "text"
+          ],
+          "env": "SPOLIA_OUTPUT",
+          "help": "'auto' emits JSON whenever stdout is not a TTY.",
+          "name": "--output",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Receptor PDB or mmCIF path.",
+          "name": "--pdb",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Indent the JSON envelope.",
+          "name": "--pretty",
+          "negation": [
+            "--no-pretty"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-q"
+          ],
+          "default": 0,
+          "help": "-q errors only on stderr, -qq silent.",
+          "minimum": 0,
+          "name": "--quiet",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": "1",
+          "help": "Pin the stdout envelope contract.",
+          "name": "--schema-version",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Base random seed (default 42).",
+          "name": "--seed",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Box size X in Angstrom.",
+          "name": "--size-x",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Box size Y in Angstrom.",
+          "name": "--size-y",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Box size Z in Angstrom.",
+          "name": "--size-z",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Force human-readable output (never parse this).",
+          "name": "--text",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
+          "name": "--timeout",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [
+            "-v"
+          ],
+          "default": 0,
+          "help": "-v debug, -vv trace (stderr only).",
+          "minimum": 0,
+          "name": "--verbose",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "env": "SPOLIA_WORKDIR",
+          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
+          "name": "--workdir",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": false,
+          "help": "Confirm a destructive action that would discard cache.",
+          "name": "--yes",
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": [
+        "receptor",
+        "prepare"
+      ],
+      "provides": [
+        "receptor_prepared"
+      ],
+      "requires": [],
+      "stage": "receptor-prepare",
+      "summary": "Convert a receptor PDB plus a box into a docking-ready PDBQT."
+    },
+    {
       "command": "spolia schema",
       "idempotent": true,
       "long_running": false,
@@ -2702,8 +3287,8 @@
               "type": "string"
             },
             "exhaustiveness": {
-              "default": 32,
-              "description": "Fragments are cheap; 32 gives stable top poses.",
+              "default": 16,
+              "description": "16, measured rather than assumed: across 8 probe fragments, exhaustiveness 32 improved the best score by a mean of 0.001 kcal/mol (worst case 0.006) over exhaustiveness 8 while costing 3.9x the compute -- two orders of magnitude below the 0.5 kcal/mol threshold at which a difference could mean anything. 16 keeps a 2x margin for flexible fragments. See docs/benchmarks.md.",
               "maximum": 512,
               "minimum": 1,
               "title": "Exhaustiveness",
@@ -3151,10 +3736,13 @@
         "ReceptorConfig": {
           "additionalProperties": false,
           "properties": {
-            "allow_bad_res": {
-              "default": false,
-              "title": "Allow Bad Res",
-              "type": "boolean"
+            "add_templates": {
+              "description": "Extra residue templates for Meeko, as a JSON path or 'RESNAME:file.sdf'. The only way to parameterize a modified or mid-chain non-standard residue rather than deleting it.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Add Templates",
+              "type": "array"
             },
             "altloc": {
               "default": "first",
@@ -3186,6 +3774,26 @@
               ],
               "title": "Charge Model",
               "type": "string"
+            },
+            "delete_bad_res": {
+              "default": false,
+              "description": "Delete residues Meeko cannot match to a template instead of failing (Meeko's -x). Note: Meeko's --allow_bad_res is a hidden no-op alias and does not do this.",
+              "title": "Delete Bad Res",
+              "type": "boolean"
+            },
+            "delete_bad_res_outside_box": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Delete unmatched residues whose centre of mass is more than this many Angstrom outside the box, while still failing on unmatched residues near it. Safer than delete_bad_res for a truncated structure.",
+              "title": "Delete Bad Res Outside Box"
             },
             "delete_residues": {
               "items": {
@@ -3711,7 +4319,7 @@
       "code": "RECEPTOR_TEMPLATE_MISMATCH",
       "exit_code": 4,
       "exit_name": "INPUT_DATA",
-      "hint_template": "Meeko could not match the residues in details.bad_residues. Retry with `--allow-bad-res` to skip them, `--delete-residue <CHAIN:RESNUM>` to drop them, `--keep-hetero <RESNAME>` to parameterize a cofactor or metal, or `--altloc A` if the entry has alternate locations. Ask the human which is correct for this structure before guessing.",
+      "hint_template": "Meeko could not match the residues in details.bad_residues. In order of preference: `--delete-residue <CHAIN:RESNUM>` drops exactly the residues you name; `--delete-bad-res-outside-box <A>` drops unmatched residues that far outside the box while still failing on ones near it; `--delete-bad-res` drops every unmatched residue, including ones lining the pocket, so use it last. Also consider `--altloc A` if the entry has alternate locations. Ask the human which is right for this structure before deleting anything near the binding site.",
       "retryable": false
     },
     {
