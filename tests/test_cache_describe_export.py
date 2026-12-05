@@ -524,3 +524,84 @@ def test_status_counts_only_the_docks_this_run_would_execute(
     plan = dry.json["result"]["plan"][0]
     assert plan["items"] == 0, plan
     assert plan["cached"] == 1, plan
+
+
+def test_an_empty_shard_is_finished_not_blocked(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """30 fragments over 64 shards leaves shards with nothing in them. Failing
+    those with STAGE_NOT_READY -- the error for unprepared ligands -- stalled
+    the loop, because status kept handing the same dock command back."""
+    from spolia.core.exitcodes import Exit
+
+    empty = None
+    for index in range(64):
+        res = run("dock", "run", "--shard", f"{index}/64", "--dry-run", "--json")
+        if (
+            res.exit_code == 0
+            and res.json["result"].get("plan", [{}])[0].get("items", 0) == 0
+        ):
+            planned = res.json["result"]["plan"][0]
+            if planned.get("cached", 0) == 0:
+                empty = index
+                break
+    assert empty is not None, "no empty shard found among 64"
+
+    res = run("dock", "run", "--shard", f"{empty}/64", "--json")
+    assert res.exit_code == 0, res.stdout
+    assert res.json["status"] == "noop", res.json
+    assert res.json["result"]["docked"] == 0
+
+    # And a shard that holds nothing is not reported as outstanding work.
+    (workdir / "spolia.toml").write_text(
+        "[select]\nset_size = 3\nper_subpocket = 8\n\n"
+        f'[dock]\nshard = "{empty}/64"\n\n'
+        '[report]\nformat = ["json"]\n'
+    )
+    status = run("status", "--json")
+    dock = status.json["result"]["stages"]["dock"]
+    assert dock["state"] == "ready", dock
+    assert res.exit_code != int(Exit.PRECONDITION)
+
+
+def test_status_rejects_a_report_whose_files_are_gone(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """A manifest can outlive its files, and one written before the formats
+    were recorded from the writer can claim a format that was never produced.
+    Trusting the claim reported ready with no SDF on disk."""
+    import json as js
+
+    assert run("report", "build", "--json").exit_code == 0
+    assert run("status", "--json").json["result"]["stages"]["report"]["state"] == "ready"
+
+    manifest_path = next((workdir / "reports").glob("*/report.manifest.json"))
+    manifest = js.loads(manifest_path.read_text())
+
+    # An older manifest shape: formats and paths listed separately, claiming
+    # an SDF that was never written.
+    legacy = {
+        "select_key": manifest["select_key"],
+        "sets_file": manifest["sets_file"],
+        "formats": ["json", "sdf"],
+        "written": manifest["written"],
+        "run_id": manifest["run_id"],
+    }
+    manifest_path.write_text(js.dumps(legacy))
+    (workdir / "spolia.toml").write_text(
+        "[select]\nset_size = 3\nper_subpocket = 8\n\n"
+        '[report]\nformat = ["json", "sdf"]\n'
+    )
+    report = run("status", "--json").json["result"]["stages"]["report"]
+    assert report["state"] == "partial", report
+    assert "cannot be verified" in report["reason"], report
+
+    # And a report whose files have been deleted is not ready either.
+    manifest_path.write_text(js.dumps(manifest))
+    for path in manifest["written"]:
+        Path(path).unlink()
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 3\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
+    )
+    gone = run("status", "--json").json["result"]["stages"]["report"]
+    assert gone["state"] != "ready", gone

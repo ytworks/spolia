@@ -545,43 +545,59 @@ def test_an_older_selection_without_a_library_field_keeps_the_right_name(
     workdir: Path, fixtures: Path, selected: dict[str, str]
 ) -> None:
     """A workdir carried over from before the library name was recorded has no
-    such field in sets.json. Falling back to the import section's name
-    reported `default` for a selection over another library -- and looked the
-    SMILES up in the wrong manifest. The fallback is the library this
-    configuration docks, which is the one that selection was about."""
+    such field in sets.json.
+
+    When the stored selection is the one this configuration would produce, the
+    configuration can supply the name. When it is some other old key, nothing
+    establishes it -- and inventing one reported a selection over
+    'chosen_library' as 'default', with the SMILES read from the wrong
+    manifest. Then it says so instead."""
     import json as js
 
     from tests.cli_harness import run
 
-    # Make the stored selection look like one written by an older spolia.
-    sets_file = next((workdir / "results" / "select").glob("*/sets.json"))
-    payload = js.loads(sets_file.read_text())
-    recorded = payload.pop("library", None)
-    assert recorded is not None, "the current writer must record it"
-    sets_file.write_text(js.dumps(payload))
-
-    # Import the same molecules under another library name and dock nothing
-    # new: select is a cache hit on the old file.
-    run(
-        "library",
-        "import",
-        "--input",
-        str(fixtures / "library" / "fragments40.smi"),
-        "--name",
-        "chosen_library",
-        "--json",
+    assert (
+        run(
+            "library",
+            "import",
+            "--input",
+            str(fixtures / "library" / "fragments40.smi"),
+            "--name",
+            "chosen_library",
+            "--json",
+        ).exit_code
+        == 0
     )
     (workdir / "spolia.toml").write_text(
-        '[dock]\nlibrary = "chosen_library"\n\n[report]\nformat = ["json"]\n'
+        '[dock]\nlibrary = "chosen_library"\n\n'
+        "[select]\nset_size = 3\nper_subpocket = 8\n\n"
+        '[report]\nformat = ["json"]\n'
     )
-    res = run(
-        "report",
-        "build",
-        "--format",
-        "json",
-        "--select-key",
-        sets_file.parent.name,
-        "--json",
+    chosen = run("select", "run", "--json")
+    assert chosen.exit_code == 0, chosen.stdout
+    sets_file = Path(chosen.json["artifacts"][0]["path"])
+
+    # Make it look like a selection written before the field existed.
+    payload = js.loads(sets_file.read_text())
+    assert payload.pop("library") == "chosen_library"
+    sets_file.write_text(js.dumps(payload))
+
+    same = run("report", "build", "--json")
+    assert same.exit_code == 0, same.stdout
+    assert same.json["result"]["library"] == "chosen_library"
+
+    # A different configuration, reading that same old selection by key:
+    # there is nothing to establish the library from, so it is not guessed.
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 3\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
     )
-    assert res.exit_code == 0, res.stdout
-    assert res.json["result"]["library"] == "chosen_library", res.json["result"]
+    other = run("report", "build", "--select-key", sets_file.parent.name, "--json")
+    assert other.exit_code == 0, other.stdout
+    assert other.json["result"]["library"] is None, other.json["result"]
+    assert any(
+        w["code"] == "SELECTION_LIBRARY_UNKNOWN" for w in other.json["warnings"]
+    ), other.json["warnings"]
+    report = js.loads(Path(other.json["result"]["written"][0]).read_text())
+    assert all(
+        "smiles" not in frag for entry in report["sets"] for frag in entry["fragments"]
+    ), "SMILES must not be read from a manifest that may be the wrong one"

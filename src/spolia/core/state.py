@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from spolia.config.models import SpoliaConfig
@@ -247,7 +248,8 @@ def _dock_status(
 
     rk, bk = str(meta.get("receptor_key")), str(meta.get("box_key"))
     try:
-        plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk).limited(
+        full_plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk)
+        plan = full_plan.limited(
             shard=cfg.dock.shard, max_fragments=cfg.dock.max_fragments
         )
     except Exception:
@@ -275,7 +277,13 @@ def _dock_status(
         "docked": done,
         "poses": sum(state.poses for state in counts.values()),
     }
-    if expected == 0 or done == 0:
+    if expected == 0:
+        # Nothing assigned to this shard: that is finished, not missing.
+        if full_plan.docks:
+            st.state = StageState.READY
+            st.reason = "no ligand falls in this shard"
+        return st
+    if done == 0:
         return st
     if done < expected:
         st.state = StageState.PARTIAL
@@ -379,6 +387,28 @@ def _select_status(wd: Workdir, cfg: SpoliaConfig, dock: StageStatus) -> StageSt
     return st
 
 
+def _covered_formats(manifest: dict[str, Any]) -> set[str] | None:
+    """Which formats this report still has files for, or None if unverifiable.
+
+    Only an artifact that exists counts: a manifest can outlive its files.
+    A manifest written before each file's format was recorded by the writer
+    cannot be checked at all -- its ``formats`` list claimed an SDF that was
+    never produced -- so it is treated as needing a rebuild rather than
+    believed.
+    """
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list) or not artifacts:
+        return None
+    return {
+        str(a.get("format"))
+        for a in artifacts
+        if isinstance(a, dict)
+        and a.get("format")
+        and a.get("path")
+        and Path(str(a["path"])).is_file()
+    }
+
+
 def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> StageStatus:
     """Readiness of ``report build`` for the current selection and formats.
 
@@ -404,7 +434,15 @@ def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> Stage
 
         if select.key is not None and manifest.get("select_key") != short(select.key):
             continue
-        covered = set(manifest.get("formats") or ())
+        covered = _covered_formats(manifest)
+        if covered is None:
+            st.state = StageState.PARTIAL
+            st.reason = (
+                "the report does not record which file each format produced, "
+                "so it cannot be verified; rebuild it"
+            )
+            st.detail["latest"] = str(path.parent)
+            return st
         if not wanted_formats <= covered:
             st.state = StageState.PARTIAL
             st.reason = (

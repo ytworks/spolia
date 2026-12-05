@@ -100,6 +100,10 @@ def key_for(
     params = {k: getattr(cfg, k) for k in KEY_PARAMS}
     if cfg.sample:
         params["sample_seed"] = seed
+        # Version the selection method: a workdir keyed by the older,
+        # input-order-dependent sampling would otherwise return that result
+        # as if this version had produced it.
+        params["sample_algo"] = 2
     if cfg.max_records:
         # library_key sorts the digests, because for a full read the order of
         # the files cannot change the outcome. Under --max-records it decides

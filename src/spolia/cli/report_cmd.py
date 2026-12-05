@@ -102,23 +102,6 @@ def _load_pose_geometry(
         con.close()
 
 
-#: Report file name -> the format that produced it.
-_FORMAT_BY_NAME = {
-    "report.json": "json",
-    "report.md": "md",
-    "report.csv": "csv",
-    "report.html": "html",
-    "best_set.sdf": "sdf",
-    "complex.pdb": "pdb-complex",
-}
-
-
-def _format_of(path: str) -> str | None:
-    from pathlib import Path as _Path
-
-    return _FORMAT_BY_NAME.get(_Path(path).name)
-
-
 def _current_select_key(ctx: Ctx) -> str | None:
     """The selection key the current configuration implies, if it is knowable.
 
@@ -196,6 +179,9 @@ def build_body(
             details={"required_command": "spolia select run --json"},
             hint="Run: spolia select run --set-size 3 --json",
         )
+    # The key of the selection actually read, in the same shortened form the
+    # directory and the suggested --select-key use.
+    described = sets_path.parent.name
     payload = json.loads(sets_path.read_text())
     if not payload.get("sets"):
         raise StageNotReady(
@@ -204,17 +190,35 @@ def build_body(
             hint="Re-run: spolia select run --json",
         )
 
-    # The library the selection was about, not whatever the config's import
-    # section happens to name now. A selection written before the name was
-    # recorded has no such field, so fall back to the library this
-    # configuration docks -- which is the one that selection was about --
-    # rather than to the import section's name.
-    library = payload.get("library") or resolve_library(ctx.config)
-    smiles = _smiles_by_fragment(ctx, library)
-    for entry in payload["sets"]:
-        for frag in entry.get("fragments", []):
-            if (smi := smiles.get(str(frag.get("fragment_id")))) is not None:
-                frag["smiles"] = smi
+    # The library the selection was about, which is not something to guess:
+    # the name decides where the SMILES come from, so a wrong one mislabels
+    # the provenance and reads the wrong manifest.
+    #
+    # A selection written before the name was recorded has no such field. The
+    # current configuration can supply it only when this *is* the current
+    # selection; for some other old key there is nothing to establish it
+    # from, and inventing one was how a selection over 'chosen_library' came
+    # to be reported as 'default'.
+    library = payload.get("library")
+    if library is None:
+        from spolia.core.hashing import short
+
+        if current_key is not None and described == short(current_key):
+            library = resolve_library(ctx.config)
+        else:
+            env.warn(
+                "SELECTION_LIBRARY_UNKNOWN",
+                "This selection does not record which library it was about, "
+                "and it is not the one this configuration would produce, so "
+                "the per-fragment SMILES are omitted.",
+                "Re-run: spolia select run --json, which records the library.",
+            )
+    if library is not None:
+        smiles = _smiles_by_fragment(ctx, library)
+        for entry in payload["sets"]:
+            for frag in entry.get("fragments", []):
+                if (smi := smiles.get(str(frag.get("fragment_id")))) is not None:
+                    frag["smiles"] = smi
 
     receptor_info: dict[str, Any] = {}
     receptor_pdbqt: Path | None = None
@@ -252,29 +256,40 @@ def build_body(
         return env
 
     ctx.workdir.ensure()
-    written: list[str] = []
+    produced: list[tuple[str, str]] = []
     for fmt in chosen_formats:
         if fmt == "json":
-            written.append(
-                str(builders.build_json(inputs, target / "report.json", top_k=limit))
+            produced.append(
+                (
+                    fmt,
+                    str(builders.build_json(inputs, target / "report.json", top_k=limit)),
+                )
             )
         elif fmt == "md":
-            written.append(
-                str(builders.build_markdown(inputs, target / "report.md", top_k=limit))
+            produced.append(
+                (
+                    fmt,
+                    str(
+                        builders.build_markdown(inputs, target / "report.md", top_k=limit)
+                    ),
+                )
             )
         elif fmt == "csv":
-            written.append(
-                str(builders.build_csv(inputs, target / "report.csv", top_k=limit))
+            produced.append(
+                (fmt, str(builders.build_csv(inputs, target / "report.csv", top_k=limit)))
             )
         elif fmt == "html":
-            written.append(
-                str(
-                    builders.build_html(
-                        inputs,
-                        target / "report.html",
-                        top_k=limit,
-                        embed_images=embed_images,
-                    )
+            produced.append(
+                (
+                    fmt,
+                    str(
+                        builders.build_html(
+                            inputs,
+                            target / "report.html",
+                            top_k=limit,
+                            embed_images=embed_images,
+                        )
+                    ),
                 )
             )
         elif fmt in {"sdf", "pdb-complex"} and include_poses:
@@ -291,15 +306,18 @@ def build_body(
                 )
                 continue
             if fmt == "sdf":
-                written.append(str(_write_sdf(ctx, env, target, geometry)))
+                produced.append((fmt, str(_write_sdf(ctx, env, target, geometry))))
             elif receptor_pdbqt is not None and receptor_pdbqt.is_file():
-                written.append(
-                    str(
-                        builders.build_complex_pdb(
-                            target / "best_set_complex.pdb",
-                            receptor_pdbqt=receptor_pdbqt,
-                            poses=geometry,
-                        )
+                produced.append(
+                    (
+                        fmt,
+                        str(
+                            builders.build_complex_pdb(
+                                target / "best_set_complex.pdb",
+                                receptor_pdbqt=receptor_pdbqt,
+                                poses=geometry,
+                            )
+                        ),
                     )
                 )
             else:
@@ -309,6 +327,7 @@ def build_body(
                     "Run: spolia receptor prepare ... --json",
                 )
 
+    written = [path for _, path in produced]
     if not written:
         from spolia.core.errors import NoMatchingPoses
 
@@ -335,18 +354,19 @@ def build_body(
     env.counts = Counts(total=len(chosen_formats), done=len(written))
     # Record which selection this report actually describes, and which
     # formats actually landed, so ``status`` can tell a current report from a
-    # stale or partial one. The key is the directory the sets came from, in
-    # the same shortened form everywhere: recording the *requested* key let a
-    # report built from a fallback claim to describe the current selection,
-    # and recording a full key while `select run` suggests a short one made a
-    # correctly built report read as stale.
-    described = sets_path.parent.name
+    # stale or partial one. Recording the *requested* key let a report built
+    # from a fallback claim to describe the current selection, and recording a
+    # full key while `select run` suggests a short one made a correctly built
+    # report read as stale.
     manifest = {
         "select_key": described,
         "sets_file": str(sets_path),
         # What was written, not what was asked for: --no-include-poses drops
-        # the pose formats, and a manifest claiming them read as ready.
-        "formats": sorted({_format_of(path) for path in written} - {None}),
+        # the pose formats, and a manifest claiming them read as ready. The
+        # format is recorded by the writer, so a file name cannot be mapped
+        # back to the wrong one.
+        "formats": sorted({fmt for fmt, _ in produced}),
+        "artifacts": [{"format": fmt, "path": path} for fmt, path in produced],
         "written": written,
         "run_id": ctx.run_id,
     }

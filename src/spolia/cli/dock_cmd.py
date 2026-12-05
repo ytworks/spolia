@@ -134,9 +134,8 @@ def run_body(ctx: Ctx) -> Envelope:
     center = tuple(box.get("center") or (0.0, 0.0, 0.0))
     size = tuple(box.get("size") or (0.0, 0.0, 0.0))
 
-    plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk).limited(
-        shard=cfg.shard, max_fragments=cfg.max_fragments
-    )
+    full_plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
+    plan = full_plan.limited(shard=cfg.shard, max_fragments=cfg.max_fragments)
     library = plan.library
     tool_versions = plan.tool_versions
     dock_params = plan.dock_params
@@ -145,6 +144,44 @@ def run_body(ctx: Ctx) -> Envelope:
         (d.fragment_id, d.ligand_key, d.dock_key, d.pdbqt) for d in plan.prepared_docks
     ]
     unprepared = list(plan.unprepared)
+
+    if not plan.docks and full_plan.docks:
+        # A shard with nothing in it has finished, and saying so is different
+        # from saying the ligands are not prepared: 30 fragments over 64
+        # shards leaves empty ones, and failing them stalled the loop.
+        env.status = Status.NOOP
+        env.counts = Counts(total=0, done=0, cached=0)
+        note = (
+            "No ligand falls in this shard, so there is nothing to dock. "
+            "The other shards cover the rest."
+        )
+        env.result = {
+            "receptor_key": rk,
+            "box_key": bk,
+            "library": library,
+            "docked": 0,
+            "newly_docked": 0,
+            "shard": cfg.shard,
+            "max_fragments": cfg.max_fragments,
+            "note": note,
+        }
+        if ctx.dry_run:
+            # Keep the dry-run shape, so a caller can read result.plan
+            # whatever the shard holds.
+            env.result["dry_run"] = True
+            env.result["plan"] = [
+                {
+                    "stage": "dock",
+                    "action": "noop",
+                    "items": 0,
+                    "cached": 0,
+                    "estimated_s": 0.0,
+                    "note": note,
+                }
+            ]
+            env.result["writes_planned"] = []
+        env.suggest("spolia status --json", "See which stages remain.")
+        return env
 
     if not planned:
         raise StageNotReady(

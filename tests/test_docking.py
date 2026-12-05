@@ -404,3 +404,72 @@ def test_a_forced_rebuild_never_publishes_a_half_written_set(tmp_path: Path) -> 
     staging.mkdir()
     (staging / "receptor.N.map").write_text("partial\n")
     assert maps.existing(prefix) is None
+
+
+def _publish_worker(prefix_str: str, barrier_dir: str, result_path: str) -> None:
+    """Child process: stage a map set and publish it, racing a sibling."""
+    import json as js
+    import os
+    import time
+    from pathlib import Path as P
+
+    from spolia.docking import maps
+
+    prefix = P(prefix_str)
+    staging = prefix.parent / f".staging-{os.getpid()}"
+    staging.mkdir(parents=True, exist_ok=True)
+    for name in ("C", "OA"):
+        (staging / f"{prefix.name}.{name}.map").write_text(f"grid {os.getpid()}\n")
+
+    # Both children reach this point before either publishes.
+    ready = P(barrier_dir) / f"{os.getpid()}.ready"
+    ready.write_text("")
+    deadline = time.monotonic() + 10
+    while len(list(P(barrier_dir).glob("*.ready"))) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    outcome: dict[str, object] = {}
+    try:
+        with maps._publication_lock(prefix):
+            maps._marker(prefix).unlink(missing_ok=True)
+            for src in sorted(staging.glob(f"{prefix.name}.*.map")):
+                src.replace(prefix.parent / src.name)
+            published = maps._publish(prefix)
+        outcome = {"published": published is not None}
+    except Exception as exc:  # pragma: no cover - the bug being tested
+        outcome = {"error": f"{type(exc).__name__}: {exc}"}
+    P(result_path).write_text(js.dumps(outcome))
+
+
+def test_two_processes_publishing_one_map_set_both_succeed(tmp_path: Path) -> None:
+    """One publisher retracted the marker between the other publishing it and
+    reading it back, so a process whose own write had succeeded reported
+    ExternalToolFailed. The whole sequence is serialized per prefix."""
+    import json as js
+    import multiprocessing as mp
+
+    prefix = tmp_path / "maps" / "receptor"
+    prefix.parent.mkdir(parents=True)
+    barrier = tmp_path / "barrier"
+    barrier.mkdir()
+
+    results = [tmp_path / "a.json", tmp_path / "b.json"]
+    ctx = mp.get_context("spawn")
+    procs = [
+        ctx.Process(target=_publish_worker, args=(str(prefix), str(barrier), str(path)))
+        for path in results
+    ]
+    for proc in procs:
+        proc.start()
+    for proc in procs:
+        proc.join(60)
+        assert proc.exitcode == 0, f"worker died: {proc.exitcode}"
+
+    for path in results:
+        outcome = js.loads(path.read_text())
+        assert outcome == {"published": True}, outcome
+
+    from spolia.docking import maps
+
+    final = maps.existing(prefix)
+    assert final is not None and final.files == 2

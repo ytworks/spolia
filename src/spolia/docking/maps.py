@@ -10,9 +10,12 @@ scored against byte-identical maps, which is a reproducibility property.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,8 +83,33 @@ def existing(prefix: Path) -> MapSet | None:
     )
 
 
+@contextmanager
+def _publication_lock(prefix: Path) -> Iterator[None]:
+    """Serialize publication of one prefix across processes.
+
+    Two rebuilds of the same grids interleave otherwise: one would retract the
+    marker between the other publishing it and reading it back, so a process
+    whose own write had succeeded reported failure. The whole
+    retract-move-publish-verify sequence happens under this lock.
+    """
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = prefix.parent / f"{prefix.name}.publish.lock"
+    handle = lock_path.open("a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
+
+
 def _publish(prefix: Path) -> MapSet | None:
-    """Record which files make up a finished set, then return it."""
+    """Record which files make up a finished set, then return it.
+
+    The caller holds the publication lock.
+    """
     parent = prefix.parent
     files = sorted(f.name for f in parent.glob(f"{prefix.name}.*.map"))
     if not files:
@@ -153,14 +181,16 @@ def build(
             hint="Run spolia doctor --json; this usually means a full disk.",
         )
     try:
-        # The marker goes last, after every file is in place, and is removed
-        # first so no reader can pair it with a partly replaced set.
-        marker = _marker(prefix)
-        marker.unlink(missing_ok=True)
-        prefix.parent.mkdir(parents=True, exist_ok=True)
-        for src in staged:
-            src.replace(prefix.parent / src.name)
-        found = _publish(prefix)
+        # Under the lock, and as one sequence: the marker is removed first so
+        # no reader can pair it with a partly replaced set, goes back last
+        # after every file is in place, and is read back before another
+        # publisher can retract it.
+        with _publication_lock(prefix):
+            marker = _marker(prefix)
+            marker.unlink(missing_ok=True)
+            for src in staged:
+                src.replace(prefix.parent / src.name)
+            found = _publish(prefix)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     if found is None:

@@ -436,3 +436,36 @@ def test_sample_does_not_depend_on_the_order_the_inputs_were_listed(
         "the sampled molecule must depend on the inputs and the seed, "
         "not on the order the files were listed"
     )
+
+
+def test_the_sampling_method_is_part_of_the_import_key(tmp_path: Path) -> None:
+    """The sampler changed to draw from a canonical order, so a workdir keyed
+    by the older input-order-dependent sampling must not return that result as
+    if this version had produced it."""
+    from spolia.chem import importer
+    from spolia.chem.importer import key_for
+    from spolia.config.models import LibraryImportConfig
+
+    src = tmp_path / "in.smi"
+    src.write_text("c1ccc2[nH]ccc2c1 A\nCc1ccc(N)cc1 B\n")
+
+    sampled = LibraryImportConfig(format="smi", sample=1)
+    key, _ = key_for(sampled, [src], seed=42)
+    assert key_for(sampled, [src], seed=42)[0] == key, "stable for one version"
+
+    # The method is in the key: a digest computed without it differs.
+    from spolia.core.hashing import library_key
+
+    without_version = library_key(
+        input_digests=[i["digest"] for i in key_for(sampled, [src], seed=42)[1]],
+        import_params={
+            **{k: getattr(sampled, k) for k in importer.KEY_PARAMS},
+            "sample_seed": 42,
+        },
+    )
+    assert without_version != key
+
+    # Without sampling the version is irrelevant and must not enter the key.
+    plain = LibraryImportConfig(format="smi")
+    before = key_for(plain, [src], seed=42)[0]
+    assert key_for(plain, [src], seed=1)[0] == before
