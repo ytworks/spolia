@@ -1,0 +1,242 @@
+"""Docking: geometry helpers, pose decoding, and the real pipeline.
+
+The slow, Vina-dependent tests are marked ``vina`` and excluded from the
+pull-request run; everything that can be checked without docking is not.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from spolia.docking import worker as w
+
+# --- pure helpers, no Vina needed -------------------------------------------
+
+
+def test_atom_types_are_parsed_in_pdbqt_order() -> None:
+    text = (
+        "ROOT\n"
+        "ATOM      1  C   UNL     1      -2.095  -0.704  -0.129  1.00  0.00    +0.001 A \n"
+        "ATOM      2  N   UNL     1      -1.000   0.000   0.000  1.00  0.00    -0.300 NA\n"
+        "ATOM      3  H   UNL     1      -0.500   0.500   0.500  1.00  0.00    +0.200 HD\n"
+        "ENDROOT\nTORSDOF 2\n"
+    )
+    assert w.parse_atom_types(text) == ["A", "NA", "HD"]
+
+
+def test_heavy_mask_excludes_polar_hydrogens() -> None:
+    """Pose arrays include polar hydrogens, so the mask must be type-based."""
+    mask = w.heavy_mask(["A", "NA", "HD", "C", "H", "HS"])
+    assert mask.tolist() == [True, True, False, True, False, False]
+
+
+def test_torsdof_is_read_from_the_record() -> None:
+    assert w.torsdof("ROOT\nENDROOT\nTORSDOF 4\n") == 4
+    assert w.torsdof("ROOT\nENDROOT\n") is None
+
+
+def test_in_box_fraction() -> None:
+    center, size = (0.0, 0.0, 0.0), (10.0, 10.0, 10.0)
+    inside = np.array([[0.0, 0.0, 0.0], [4.0, 4.0, 4.0]])
+    assert w.in_box_fraction(inside, center, size) == 1.0
+    half = np.array([[0.0, 0.0, 0.0], [99.0, 0.0, 0.0]])
+    assert w.in_box_fraction(half, center, size) == 0.5
+    assert w.in_box_fraction(np.empty((0, 3)), center, size) == 0.0
+
+
+def test_coords_round_trip_through_the_blob() -> None:
+    xyz = np.arange(12, dtype=np.float32).reshape(4, 3)
+    assert np.array_equal(w.decode_coords(xyz.tobytes(), 4), xyz)
+
+
+def test_shard_partition_is_stable_disjoint_and_total() -> None:
+    from spolia.cli.dock_cmd import _shard_filter
+
+    keys = [f"key-{i}" for i in range(500)]
+    shards = [set(_shard_filter(f"{i}/7", keys)) for i in range(7)]
+    union: set[str] = set()
+    for s in shards:
+        assert not (union & s), "shards overlap"
+        union |= s
+    assert union == set(keys), "shards do not cover every key"
+    # Stable across calls.
+    assert set(_shard_filter("3/7", keys)) == shards[3]
+
+
+def test_no_shard_returns_everything() -> None:
+    from spolia.cli.dock_cmd import _shard_filter
+
+    keys = ["a", "b"]
+    assert _shard_filter(None, keys) == keys
+
+
+# --- real docking -----------------------------------------------------------
+
+pytest_vina = pytest.mark.vina
+
+
+@pytest.fixture
+def docked(workdir: Path, fixtures: Path) -> dict:
+    """Run the whole pipeline once on the fixtures."""
+    from tests.cli_harness import run
+
+    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    run("library", "prepare", "--json")
+    run(
+        "receptor",
+        "prepare",
+        "--pdb",
+        str(fixtures / "receptor" / "pocket.pdb"),
+        "--center-x",
+        str(box["center"]["x"]),
+        "--center-y",
+        str(box["center"]["y"]),
+        "--center-z",
+        str(box["center"]["z"]),
+        "--size-x",
+        str(box["size"]["x"]),
+        "--size-y",
+        str(box["size"]["y"]),
+        "--size-z",
+        str(box["size"]["z"]),
+        "--json",
+    )
+    res = run("dock", "run", "--exhaustiveness", "8", "--json")
+    assert res.exit_code == 0, res.stdout
+    return res.json
+
+
+@pytest.mark.vina
+def test_dock_run_produces_poses(docked: dict) -> None:
+    result = docked["result"]
+    assert docked["counts"]["done"] == 3
+    assert docked["counts"]["failed"] == 0
+    assert result["poses"] > 0
+    assert result["score_summary"]["n"] == 3
+    # Every top row carries ligand efficiency, not just the raw affinity.
+    for row in result["top"]:
+        assert row["ligand_efficiency"] is not None
+    # And the envelope says plainly what the number is not.
+    assert "noise" in result["score_note"]
+
+
+@pytest.mark.vina
+def test_dock_is_idempotent(workdir: Path, docked: dict) -> None:
+    from tests.cli_harness import run
+
+    again = run("dock", "run", "--exhaustiveness", "8", "--json")
+    assert again.json["status"] == "noop"
+    assert again.json["cache"]["hit"] is True
+    assert again.json["counts"]["done"] == 0
+    assert again.json["counts"]["cached"] == 3
+
+
+@pytest.mark.vina
+def test_dock_resumes_after_losing_rows(workdir: Path, docked: dict) -> None:
+    import sqlite3
+
+    from tests.cli_harness import run
+
+    con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+    key = con.execute("SELECT dock_key FROM docks LIMIT 1").fetchone()[0]
+    con.execute("DELETE FROM docks WHERE dock_key=?", (key,))
+    con.commit()
+    con.close()
+
+    res = run("dock", "run", "--exhaustiveness", "8", "--json")
+    assert res.json["counts"]["done"] == 1
+    assert res.json["counts"]["cached"] == 2
+
+
+@pytest.mark.vina
+def test_changing_exhaustiveness_invalidates_the_cache(
+    workdir: Path, docked: dict
+) -> None:
+    from tests.cli_harness import run
+
+    res = run("dock", "run", "--exhaustiveness", "16", "--dry-run", "--json")
+    plan = res.json["result"]["plan"][0]
+    assert plan["items"] == 3, "a sampling change must not reuse poses"
+    assert plan["cached"] == 0
+
+
+@pytest.mark.vina
+def test_docking_is_reproducible_with_the_same_seed(workdir: Path, docked: dict) -> None:
+    """cpu=1 plus a content-derived seed means identical scores."""
+    import sqlite3
+
+    from tests.cli_harness import run
+
+    def scores() -> list[tuple[str, float, int]]:
+        con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+        try:
+            return [
+                (r[0], r[1], r[2])
+                for r in con.execute(
+                    "SELECT dock_key, best_inter, seed FROM docks ORDER BY dock_key"
+                )
+            ]
+        finally:
+            con.close()
+
+    before = scores()
+    run("dock", "run", "--exhaustiveness", "8", "--force", "--json")
+    assert scores() == before
+
+
+@pytest.mark.vina
+def test_dock_status_is_readable_after_a_run(workdir: Path, docked: dict) -> None:
+    from tests.cli_harness import run
+
+    res = run("dock", "status", "--json")
+    latest = res.json["result"]["latest"]
+    assert latest["status"] in {"ok", "partial"}
+    assert latest["progress"]["attempted"] == latest["total"]
+
+
+@pytest.mark.vina
+def test_dock_ls_reports_ligand_efficiency(workdir: Path, docked: dict) -> None:
+    from tests.cli_harness import run
+
+    rows = run("dock", "ls", "--json").json["result"]["docks"]
+    assert rows
+    assert rows[0]["best_inter"] <= rows[-1]["best_inter"]
+    assert rows[0]["ligand_efficiency"] is not None
+
+
+@pytest.mark.vina
+def test_poses_include_polar_hydrogens_but_heavy_count_does_not(
+    workdir: Path, docked: dict
+) -> None:
+    """The finding that makes type-based masking necessary."""
+    import sqlite3
+
+    con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+    try:
+        row = con.execute(
+            "SELECT n_atoms, heavy_atoms, atom_types, coords FROM poses LIMIT 1"
+        ).fetchone()
+    finally:
+        con.close()
+    n_atoms, heavy, types_csv, blob = row
+    assert heavy <= n_atoms
+    assert len(types_csv.split(",")) == n_atoms
+    assert w.decode_coords(blob, n_atoms).shape == (n_atoms, 3)
+
+
+@pytest.mark.vina
+def test_dock_without_a_receptor_is_a_precondition_error(
+    workdir: Path, fixtures: Path
+) -> None:
+    from tests.cli_harness import run
+
+    run("library", "import", "--input", str(fixtures / "library" / "five.smi"), "--json")
+    run("library", "prepare", "--json")
+    res = run("dock", "run", "--json")
+    assert res.json["error"]["code"] == "RECEPTOR_NOT_PREPARED"
+    assert "spolia receptor prepare" in res.json["error"]["hint"]

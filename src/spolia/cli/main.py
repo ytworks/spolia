@@ -223,6 +223,147 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
+dock_app = _app(
+    help="Dock every prepared fragment once and cache all poses.",
+    cls=_GroupRequiringVerb,
+)
+app.add_typer(dock_app, name="dock")
+
+
+@dock_app.command("run")
+def dock_run(
+    receptor: str = typer.Option(
+        None,
+        "--receptor",
+        help="Prepared receptor key or PDB path, when more than one exists.",
+    ),
+    library: str = typer.Option(None, "--library", help="Library name to dock."),
+    engine: str = typer.Option(
+        None,
+        "--engine",
+        click_type=click.Choice(["bindings", "binary"]),
+        help="Docking backend.",
+    ),
+    score_fn: str = typer.Option(
+        None,
+        "--score-fn",
+        click_type=click.Choice(["vina", "vinardo", "consensus"]),
+        help="Scoring function; 'consensus' also records a Vinardo score per fragment.",
+    ),
+    exhaustiveness: int = typer.Option(
+        None,
+        "--exhaustiveness",
+        help="Vina search effort. See docs/benchmarks.md for why 16.",
+    ),
+    num_modes: int = typer.Option(
+        None,
+        "--num-modes",
+        help="Poses to retain; 20 keeps alternative-site poses the default 9 discards.",
+    ),
+    energy_range: float = typer.Option(
+        None, "--energy-range", help="Max kcal/mol above the best pose to retain."
+    ),
+    min_rmsd: float = typer.Option(
+        None, "--min-rmsd", help="Minimum RMSD between retained poses."
+    ),
+    store_poses: str = typer.Option(
+        None,
+        "--store-poses",
+        click_type=click.Choice(["best", "all", "none"]),
+        help="How many poses to persist.",
+    ),
+    timeout_per_dock: float = typer.Option(
+        None, "--timeout-per-dock", help="Per-ligand wall clock in seconds."
+    ),
+    max_fragments: int = typer.Option(
+        None, "--max-fragments", help="Dock at most N fragments; 0 = all."
+    ),
+    shard: str = typer.Option(
+        None,
+        "--shard",
+        help="Dock shard I/N only, as a stable hash partition (e.g. 3/10).",
+    ),
+    resume: bool = typer.Option(
+        None,
+        "--resume/--no-resume",
+        help="Skip fragments already docked with the same key.",
+    ),
+    checkpoint_every: int = typer.Option(
+        None, "--checkpoint-every", help="Progress checkpoint interval in ligands."
+    ),
+    on_error: str = typer.Option(
+        None,
+        "--on-error",
+        click_type=click.Choice(["skip", "fail"]),
+        help="Skip a failing ligand or abort the run.",
+    ),
+    max_failure_rate: float = typer.Option(
+        None, "--max-failure-rate", help="Exit 10 above this failure fraction."
+    ),
+) -> None:
+    """Dock all prepared fragments into the prepared receptor box."""
+    from spolia.cli.dock_cmd import run_body
+
+    run_command(
+        click.get_current_context(),
+        "dock run",
+        run_body,
+        flag_map={
+            "receptor": "dock.receptor",
+            "library": "dock.library",
+            "engine": "dock.engine",
+            "score_fn": "dock.score_fn",
+            "exhaustiveness": "dock.exhaustiveness",
+            "num_modes": "dock.num_modes",
+            "energy_range": "dock.energy_range",
+            "min_rmsd": "dock.min_rmsd",
+            "store_poses": "dock.store_poses",
+            "timeout_per_dock": "dock.timeout_per_dock",
+            "max_fragments": "dock.max_fragments",
+            "shard": "dock.shard",
+            "resume": "dock.resume",
+            "checkpoint_every": "dock.checkpoint_every",
+            "on_error": "dock.on_error",
+            "max_failure_rate": "dock.max_failure_rate",
+        },
+    )
+
+
+@dock_app.command("status")
+def dock_status() -> None:
+    """Report docking progress, readable while a run is in flight."""
+    from spolia.cli.dock_cmd import status_body
+
+    run_command(click.get_current_context(), "dock status", status_body)
+
+
+@dock_app.command("ls")
+def dock_ls(
+    status: str = typer.Option(
+        None,
+        "--status",
+        click_type=click.Choice(["ok", "failed"]),
+        help="Filter by outcome.",
+    ),
+    limit: int = typer.Option(50, "--limit", help="Rows to return."),
+    offset: int = typer.Option(0, "--offset", help="Rows to skip."),
+    order: str = typer.Option(
+        "score",
+        "--sort-by",
+        click_type=click.Choice(["score", "fragment-id", "modes"]),
+        help="Sort order; 'score' is best intermolecular score first.",
+    ),
+) -> None:
+    """List per-fragment docking results with ligand efficiency."""
+    from spolia.cli.dock_cmd import ls_body
+
+    run_command(
+        click.get_current_context(),
+        "dock ls",
+        lambda ctx: ls_body(ctx, status=status, limit=limit, offset=offset, order=order),
+    )
+
+
 receptor_app = _app(
     help="Prepare a receptor PDBQT from a PDB and a human-supplied box.",
     cls=_GroupRequiringVerb,

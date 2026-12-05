@@ -148,6 +148,99 @@ Validate the config without side effects.
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
+### `spolia dock ls`
+
+List per-fragment docking results with ligand efficiency.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--limit` | integer | `50` |  | Rows to return. |
+| `--offset` | integer | `0` |  | Rows to skip. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--sort-by` | string (score/fragment-id/modes) | `score` |  | Sort order; 'score' is best intermolecular score first. |
+| `--status` | string (ok/failed) |  |  | Filter by outcome. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia dock run`
+
+Dock all prepared fragments into the prepared receptor box.
+
+Requires: `receptor_prepared`, `ligands_prepared`
+
+Long running: background it and poll with `spolia dock status --json`.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--checkpoint-every` | integer |  |  | Progress checkpoint interval in ligands. |
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--energy-range` | number |  | yes | Max kcal/mol above the best pose to retain. |
+| `--engine` | string (bindings/binary) |  | yes | Docking backend. |
+| `--exhaustiveness` | integer |  | yes | Vina search effort. See docs/benchmarks.md for why 16. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--library` | string |  | yes | Library name to dock. |
+| `--max-failure-rate` | number |  |  | Exit 10 above this failure fraction. |
+| `--max-fragments` | integer |  |  | Dock at most N fragments; 0 = all. |
+| `--min-rmsd` | number |  | yes | Minimum RMSD between retained poses. |
+| `--num-modes` | integer |  | yes | Poses to retain; 20 keeps alternative-site poses the default 9 discards. |
+| `--on-error` | string (skip/fail) |  |  | Skip a failing ligand or abort the run. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--receptor` | string |  | yes | Prepared receptor key or PDB path, when more than one exists. |
+| `--resume` | boolean |  |  | Skip fragments already docked with the same key. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--score-fn` | string (vina/vinardo/consensus) |  | yes | Scoring function; 'consensus' also records a Vinardo score per fragment. |
+| `--seed` | integer |  | yes | Base random seed (default 42). |
+| `--shard` | string |  |  | Dock shard I/N only, as a stable hash partition (e.g. 3/10). |
+| `--store-poses` | string (best/all/none) |  |  | How many poses to persist. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--timeout-per-dock` | number |  |  | Per-ligand wall clock in seconds. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
+### `spolia dock status`
+
+Report docking progress, readable while a run is in flight.
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
 ### `spolia doctor`
 
 Check the environment: vina, chemistry deps, cores, disk, SQLite WAL.

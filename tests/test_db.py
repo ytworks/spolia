@@ -1,0 +1,148 @@
+"""The durable store: resumability, NULL ordering, read-while-writing."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from spolia.core import db
+
+
+def _row(i: int, inter: float | None) -> db.DockRow:
+    return db.DockRow(
+        dock_key=f"dk{i}",
+        fragment_id=f"FRAG{i}",
+        ligand_key=f"lk{i}",
+        receptor_key="rk",
+        box_key="bk",
+        status="ok" if inter is not None else "fail_dock",
+        best_inter=inter,
+        n_modes=2 if inter is not None else 0,
+        heavy_atoms=9,
+        error=None if inter is not None else "boom",
+    )
+
+
+def _seed(path: Path) -> None:
+    with db.writer(path) as con:
+        for i, inter in enumerate([-6.4, -5.1, None, -7.2]):
+            db.upsert_dock(con, _row(i, inter))
+            if inter is not None:
+                db.insert_poses(
+                    con,
+                    f"dk{i}",
+                    [
+                        {
+                            "mode_index": m,
+                            "inter": inter + m * 0.3,
+                            "total": inter + 0.5,
+                            "n_atoms": 10,
+                            "heavy_atoms": 9,
+                            "centroid": (1.0, 2.0, 3.0),
+                            "radius_max": 4.0,
+                            "coords": b"\x00" * 120,
+                            "atom_types": "C,C,N",
+                        }
+                        for m in range(2)
+                    ],
+                )
+
+
+def test_counts_and_summary(tmp_path: Path) -> None:
+    path = tmp_path / "spolia.sqlite"
+    _seed(path)
+    with db.writer(path) as con:
+        assert db.count_docks(con, receptor_key="rk", box_key="bk") == 4
+        assert db.count_docks(con, receptor_key="rk", box_key="bk", status="ok") == 3
+        assert db.count_poses(con, receptor_key="rk", box_key="bk") == 6
+        summary = db.score_summary(con, receptor_key="rk", box_key="bk")
+    assert summary is not None
+    assert summary["min"] == -7.2
+    assert summary["n"] == 3
+
+
+def test_failed_docks_do_not_head_a_best_first_listing(tmp_path: Path) -> None:
+    """A NULL score must sort last, not first."""
+    path = tmp_path / "spolia.sqlite"
+    _seed(path)
+    with db.writer(path) as con:
+        rows = db.list_docks(con, receptor_key="rk", box_key="bk", limit=10)
+    assert rows[0]["best_inter"] == -7.2
+    assert rows[-1]["best_inter"] is None
+
+
+def test_existing_dock_keys_drives_resume(tmp_path: Path) -> None:
+    path = tmp_path / "spolia.sqlite"
+    _seed(path)
+    with db.writer(path) as con:
+        have = db.existing_dock_keys(con, receptor_key="rk", box_key="bk")
+    assert have["dk0"] == "ok"
+    assert have["dk2"] == "fail_dock"
+
+
+def test_a_different_receptor_or_box_is_a_separate_cache(tmp_path: Path) -> None:
+    path = tmp_path / "spolia.sqlite"
+    _seed(path)
+    with db.writer(path) as con:
+        assert db.existing_dock_keys(con, receptor_key="rk", box_key="OTHER") == {}
+        assert db.count_docks(con, receptor_key="OTHER", box_key="bk") == 0
+
+
+def test_upsert_is_idempotent(tmp_path: Path) -> None:
+    path = tmp_path / "spolia.sqlite"
+    with db.writer(path) as con:
+        db.upsert_dock(con, _row(0, -6.4))
+        db.upsert_dock(con, _row(0, -6.9))
+        assert db.count_docks(con, receptor_key="rk", box_key="bk") == 1
+        row = db.list_docks(con, receptor_key="rk", box_key="bk", limit=1)[0]
+    assert row["best_inter"] == -6.9
+
+
+def test_poses_are_replaced_not_duplicated(tmp_path: Path) -> None:
+    path = tmp_path / "spolia.sqlite"
+    _seed(path)
+    with db.writer(path) as con:
+        db.delete_poses(con, "dk0")
+        assert db.count_poses(con, receptor_key="rk", box_key="bk") == 4
+
+
+def test_runs_track_progress(tmp_path: Path) -> None:
+    path = tmp_path / "spolia.sqlite"
+    with db.writer(path) as con:
+        db.start_run(
+            con, run_id="R1", command="dock run", total=10, jobs=4, host="h", pid=7
+        )
+        db.heartbeat(con, run_id="R1", done=3, cached=1, failed=1)
+        row = db.get_run(con, "R1")
+        assert row is not None
+        assert (row["done"], row["cached"], row["failed"]) == (3, 1, 1)
+        assert row["status"] == "running"
+        db.finish_run(con, run_id="R1", status="partial")
+        assert db.latest_run(con, "dock run")["status"] == "partial"
+
+
+def test_a_reader_can_open_the_store_while_a_writer_holds_it(tmp_path: Path) -> None:
+    """WAL mode is what lets `dock status` work mid-run."""
+    path = tmp_path / "spolia.sqlite"
+    _seed(path)
+    with db.writer(path) as writer_con:
+        db.upsert_dock(writer_con, _row(9, -1.0))
+        reader = db.connect(path, read_only=True)
+        try:
+            assert db.count_docks(reader, receptor_key="rk", box_key="bk") >= 4
+        finally:
+            reader.close()
+
+
+def test_a_newer_schema_is_refused_rather_than_corrupted(tmp_path: Path) -> None:
+    from spolia.core.errors import WorkdirVersionMismatch
+
+    path = tmp_path / "spolia.sqlite"
+    with db.writer(path) as con:
+        con.execute(
+            "UPDATE meta SET value=? WHERE key='schema_version'",
+            (str(db.SCHEMA_VERSION + 1),),
+        )
+    with pytest.raises(WorkdirVersionMismatch):
+        db.connect(path)

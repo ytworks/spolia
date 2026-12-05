@@ -1,0 +1,408 @@
+"""The durable store.
+
+One SQLite file holds docking progress and poses. Chosen over tens of thousands
+of small files because it keeps the whole cache in one portable artifact (which
+makes the recorded-pose test fixture trivial), avoids inode and rsync pain, and
+lets ``dock status`` work from any process sharing the volume.
+
+Concurrency rule: **writes go through the parent process only.** Workers return
+results over the pool queue and a single writer commits them. Many processes
+writing one SQLite file is how a cache gets corrupted.
+
+``docks.dock_key`` being the primary key is the whole resumability story: a
+resumed run skips rows whose key matches and re-docks rows whose key differs,
+so two sampling regimes can never be mixed into one cache.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    run_id       TEXT PRIMARY KEY,
+    command      TEXT NOT NULL,
+    status       TEXT NOT NULL,
+    started_at   REAL NOT NULL,
+    updated_at   REAL NOT NULL,
+    finished_at  REAL,
+    total        INTEGER NOT NULL DEFAULT 0,
+    done         INTEGER NOT NULL DEFAULT 0,
+    cached       INTEGER NOT NULL DEFAULT 0,
+    failed       INTEGER NOT NULL DEFAULT 0,
+    jobs         INTEGER NOT NULL DEFAULT 1,
+    host         TEXT,
+    pid          INTEGER,
+    params       TEXT,
+    envelope     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS docks (
+    dock_key      TEXT PRIMARY KEY,
+    fragment_id   TEXT NOT NULL,
+    ligand_key    TEXT NOT NULL,
+    receptor_key  TEXT NOT NULL,
+    box_key       TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    best_inter    REAL,
+    best_total    REAL,
+    best_vinardo  REAL,
+    n_modes       INTEGER NOT NULL DEFAULT 0,
+    heavy_atoms   INTEGER,
+    torsdof       INTEGER,
+    seed          INTEGER,
+    wall_s        REAL,
+    vina_version  TEXT,
+    error         TEXT,
+    run_id        TEXT,
+    created_at    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_docks_fragment ON docks(fragment_id);
+CREATE INDEX IF NOT EXISTS idx_docks_status   ON docks(status);
+CREATE INDEX IF NOT EXISTS idx_docks_receptor ON docks(receptor_key, box_key);
+CREATE INDEX IF NOT EXISTS idx_docks_score    ON docks(best_inter);
+
+CREATE TABLE IF NOT EXISTS poses (
+    dock_key    TEXT NOT NULL,
+    mode_index  INTEGER NOT NULL,
+    inter       REAL NOT NULL,
+    total       REAL NOT NULL,
+    intra       REAL,
+    torsions    REAL,
+    vinardo     REAL,
+    n_atoms     INTEGER NOT NULL,
+    heavy_atoms INTEGER NOT NULL,
+    centroid_x  REAL NOT NULL,
+    centroid_y  REAL NOT NULL,
+    centroid_z  REAL NOT NULL,
+    radius_max  REAL NOT NULL,
+    in_pocket   REAL,
+    coords      BLOB NOT NULL,
+    atom_types  TEXT NOT NULL,
+    PRIMARY KEY (dock_key, mode_index)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_poses_inter ON poses(inter);
+"""
+
+
+@dataclass(slots=True)
+class DockRow:
+    dock_key: str
+    fragment_id: str
+    ligand_key: str
+    receptor_key: str
+    box_key: str
+    status: str
+    best_inter: float | None = None
+    best_total: float | None = None
+    best_vinardo: float | None = None
+    n_modes: int = 0
+    heavy_atoms: int | None = None
+    torsdof: int | None = None
+    seed: int | None = None
+    wall_s: float | None = None
+    vina_version: str | None = None
+    error: str | None = None
+    run_id: str | None = None
+
+
+def connect(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
+    """Open the store, creating and migrating it if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if read_only and path.is_file():
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0)
+    else:
+        con = sqlite3.connect(path, timeout=30.0, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    if not read_only:
+        # WAL lets a reader (dock status) proceed while the writer commits.
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute("PRAGMA foreign_keys=ON")
+        con.executescript(_SCHEMA)
+        _migrate(con)
+    return con
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    found = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    if found is None:
+        con.execute(
+            "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
+            (str(SCHEMA_VERSION),),
+        )
+        return
+    version = int(found["value"])
+    if version > SCHEMA_VERSION:
+        from spolia.core.errors import WorkdirVersionMismatch
+
+        raise WorkdirVersionMismatch(
+            f"The pose database was written by a newer spolia "
+            f"(schema {version} > {SCHEMA_VERSION}).",
+            details={"found": version, "supported": SCHEMA_VERSION},
+            hint="Upgrade spolia, or point --workdir at a different directory.",
+        )
+
+
+@contextmanager
+def writer(path: Path) -> Iterator[sqlite3.Connection]:
+    """Single-writer context. All inserts funnel through here."""
+    con = connect(path)
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+def start_run(
+    con: sqlite3.Connection,
+    *,
+    run_id: str,
+    command: str,
+    total: int,
+    jobs: int,
+    host: str,
+    pid: int,
+    params: dict[str, Any] | None = None,
+) -> None:
+    now = time.time()
+    con.execute(
+        "INSERT OR REPLACE INTO runs"
+        "(run_id, command, status, started_at, updated_at, total, jobs, host, pid, params)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (
+            run_id,
+            command,
+            "running",
+            now,
+            now,
+            total,
+            jobs,
+            host,
+            pid,
+            json.dumps(params or {}, sort_keys=True),
+        ),
+    )
+
+
+def heartbeat(
+    con: sqlite3.Connection,
+    *,
+    run_id: str,
+    done: int,
+    cached: int,
+    failed: int,
+) -> None:
+    """Progress row update, so polling works however the run was launched."""
+    con.execute(
+        "UPDATE runs SET updated_at=?, done=?, cached=?, failed=? WHERE run_id=?",
+        (time.time(), done, cached, failed, run_id),
+    )
+
+
+def finish_run(
+    con: sqlite3.Connection,
+    *,
+    run_id: str,
+    status: str,
+    envelope: dict[str, Any] | None = None,
+) -> None:
+    con.execute(
+        "UPDATE runs SET status=?, finished_at=?, updated_at=?, envelope=? WHERE run_id=?",
+        (
+            status,
+            time.time(),
+            time.time(),
+            json.dumps(envelope) if envelope is not None else None,
+            run_id,
+        ),
+    )
+
+
+def get_run(con: sqlite3.Connection, run_id: str) -> sqlite3.Row | None:
+    return con.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+
+
+def latest_run(con: sqlite3.Connection, command: str | None = None) -> sqlite3.Row | None:
+    if command:
+        return con.execute(
+            "SELECT * FROM runs WHERE command=? ORDER BY started_at DESC LIMIT 1",
+            (command,),
+        ).fetchone()
+    return con.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
+
+
+def existing_dock_keys(
+    con: sqlite3.Connection, *, receptor_key: str, box_key: str
+) -> dict[str, str]:
+    """``dock_key -> status`` for this receptor and box."""
+    rows = con.execute(
+        "SELECT dock_key, status FROM docks WHERE receptor_key=? AND box_key=?",
+        (receptor_key, box_key),
+    ).fetchall()
+    return {r["dock_key"]: r["status"] for r in rows}
+
+
+def upsert_dock(con: sqlite3.Connection, row: DockRow) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO docks"
+        "(dock_key, fragment_id, ligand_key, receptor_key, box_key, status,"
+        " best_inter, best_total, best_vinardo, n_modes, heavy_atoms, torsdof,"
+        " seed, wall_s, vina_version, error, run_id, created_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            row.dock_key,
+            row.fragment_id,
+            row.ligand_key,
+            row.receptor_key,
+            row.box_key,
+            row.status,
+            row.best_inter,
+            row.best_total,
+            row.best_vinardo,
+            row.n_modes,
+            row.heavy_atoms,
+            row.torsdof,
+            row.seed,
+            row.wall_s,
+            row.vina_version,
+            row.error,
+            row.run_id,
+            time.time(),
+        ),
+    )
+
+
+def insert_poses(
+    con: sqlite3.Connection, dock_key: str, poses: Sequence[dict[str, Any]]
+) -> None:
+    con.executemany(
+        "INSERT OR REPLACE INTO poses"
+        "(dock_key, mode_index, inter, total, intra, torsions, vinardo, n_atoms,"
+        " heavy_atoms, centroid_x, centroid_y, centroid_z, radius_max, in_pocket,"
+        " coords, atom_types) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                dock_key,
+                p["mode_index"],
+                p["inter"],
+                p["total"],
+                p.get("intra"),
+                p.get("torsions"),
+                p.get("vinardo"),
+                p["n_atoms"],
+                p["heavy_atoms"],
+                p["centroid"][0],
+                p["centroid"][1],
+                p["centroid"][2],
+                p["radius_max"],
+                p.get("in_pocket"),
+                p["coords"],
+                p["atom_types"],
+            )
+            for p in poses
+        ],
+    )
+
+
+def delete_poses(con: sqlite3.Connection, dock_key: str) -> None:
+    con.execute("DELETE FROM poses WHERE dock_key=?", (dock_key,))
+
+
+def count_docks(
+    con: sqlite3.Connection, *, receptor_key: str, box_key: str, status: str | None = None
+) -> int:
+    sql = "SELECT COUNT(*) AS n FROM docks WHERE receptor_key=? AND box_key=?"
+    args: list[Any] = [receptor_key, box_key]
+    if status:
+        sql += " AND status=?"
+        args.append(status)
+    return int(con.execute(sql, args).fetchone()["n"])
+
+
+def count_poses(con: sqlite3.Connection, *, receptor_key: str, box_key: str) -> int:
+    return int(
+        con.execute(
+            "SELECT COUNT(*) AS n FROM poses p JOIN docks d USING(dock_key)"
+            " WHERE d.receptor_key=? AND d.box_key=?",
+            (receptor_key, box_key),
+        ).fetchone()["n"]
+    )
+
+
+def score_summary(
+    con: sqlite3.Connection, *, receptor_key: str, box_key: str
+) -> dict[str, float] | None:
+    rows = con.execute(
+        "SELECT best_inter FROM docks WHERE receptor_key=? AND box_key=?"
+        " AND status='ok' AND best_inter IS NOT NULL ORDER BY best_inter",
+        (receptor_key, box_key),
+    ).fetchall()
+    values = [r["best_inter"] for r in rows]
+    if not values:
+        return None
+
+    def at(fraction: float) -> float:
+        return float(values[min(len(values) - 1, int(fraction * len(values)))])
+
+    return {
+        "min": float(values[0]),
+        "p05": at(0.05),
+        "median": at(0.5),
+        "p95": at(0.95),
+        "max": float(values[-1]),
+        "n": len(values),
+    }
+
+
+def list_docks(
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    order: str = "score",
+) -> list[sqlite3.Row]:
+    # NULLs last: a failed dock has no score and must not head a "best" listing.
+    order_sql = {
+        "score": "best_inter IS NULL, best_inter ASC",
+        "fragment-id": "fragment_id ASC",
+        "modes": "n_modes DESC",
+    }.get(order, "best_inter IS NULL, best_inter ASC")
+    sql = (
+        "SELECT * FROM docks WHERE receptor_key=? AND box_key=?"
+        + (" AND status=?" if status else "")
+        + f" ORDER BY {order_sql} LIMIT ? OFFSET ?"
+    )
+    args: list[Any] = [receptor_key, box_key]
+    if status:
+        args.append(status)
+    args += [limit, offset]
+    return con.execute(sql, args).fetchall()
+
+
+def load_poses(
+    con: sqlite3.Connection, *, receptor_key: str, box_key: str
+) -> Iterator[sqlite3.Row]:
+    yield from con.execute(
+        "SELECT p.*, d.fragment_id FROM poses p JOIN docks d USING(dock_key)"
+        " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
+        " ORDER BY p.inter ASC",
+        (receptor_key, box_key),
+    )
