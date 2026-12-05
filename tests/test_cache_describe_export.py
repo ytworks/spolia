@@ -13,7 +13,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from tests.cli_harness import run
+from tests.cli_harness import rekey_pose_cache, run
 
 from spolia.core.exitcodes import Exit
 
@@ -57,6 +57,7 @@ def project(workdir: Path, fixtures: Path) -> dict[str, str]:
         "--json",
     )
     run("library", "prepare", "--json")
+    rekey_pose_cache(workdir)
     run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
 
     con = sqlite3.connect(cache)

@@ -302,7 +302,7 @@ def test_sdf_has_bonds_not_just_coordinates(
     Needs the cached ligand PDBQTs, so the library is prepared first.
     """
     from rdkit import Chem, RDLogger
-    from tests.cli_harness import run
+    from tests.cli_harness import rekey_pose_cache, run
 
     RDLogger.DisableLog("rdApp.*")
     imported = run(
@@ -314,6 +314,7 @@ def test_sdf_has_bonds_not_just_coordinates(
     )
     assert imported.exit_code == 0
     assert run("library", "prepare", "--json").exit_code == 0
+    rekey_pose_cache(workdir)
 
     res = run("report", "build", "--format", "sdf", "--json")
     assert res.exit_code == 0, res.stdout
@@ -333,7 +334,7 @@ def test_sdf_has_bonds_not_just_coordinates(
 def test_complex_pdb_holds_receptor_and_fragments(
     workdir: Path, fixtures: Path, selected: dict[str, str]
 ) -> None:
-    from tests.cli_harness import run
+    from tests.cli_harness import rekey_pose_cache, run
 
     run(
         "library",
@@ -343,6 +344,7 @@ def test_complex_pdb_holds_receptor_and_fragments(
         "--json",
     )
     run("library", "prepare", "--json")
+    rekey_pose_cache(workdir)
     res = run("report", "build", "--format", "pdb-complex", "--json")
     assert res.exit_code == 0, res.stdout
     pdb = Path(res.json["result"]["written"][0])

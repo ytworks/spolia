@@ -47,7 +47,14 @@ def _rebuild(ctx: Ctx, rows: list[Any]) -> tuple[list[Any], list[dict[str, Any]]
                 {
                     "fragment_id": row["fragment_id"],
                     "mode_index": row["mode_index"],
-                    "reason": "the cached ligand PDBQT is missing or does not match",
+                    "reason": (
+                        "no cached ligand PDBQT at the ligand_key this pose was "
+                        "docked under; the molecule may be prepared under a "
+                        "different key because the chem stack changed since"
+                    ),
+                    "expected_pdbqt": str(
+                        ctx.workdir.ligand_pdbqt(str(row["ligand_key"]))
+                    ),
                 }
             )
     return rebuilt, failures
@@ -136,8 +143,13 @@ def dock_export_body(
             "No pose could be rebuilt with connectivity, so nothing was written.",
             details={"poses_selected": len(rows), "failures": failures[:10]},
             hint=(
-                "Exporting needs the cached ligand PDBQT files. Run: "
-                "spolia library prepare --json"
+                "Exporting rebuilds each pose from the ligand PDBQT it was "
+                "docked from. If the library was never prepared in this "
+                "workdir, run: spolia library prepare --json. If it was, "
+                "rdkit/meeko changed since the docking, which re-keys the "
+                "ligand cache -- see --ignore-tool-versions in "
+                "spolia schema --json, which must be set from the start of a "
+                "project rather than turned on afterwards."
             ),
         )
     written = pose_tools.write_sdf(target, rebuilt)

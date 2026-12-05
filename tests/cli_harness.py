@@ -12,6 +12,7 @@ import io
 import json
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -43,3 +44,48 @@ def run(*argv: str) -> Result:
     finally:
         sys.argv = old_argv
     return Result(list(argv), code, out.getvalue(), err.getvalue())
+
+
+def rekey_pose_cache(workdir: Path, library: str = "default") -> int:
+    """Point a recorded pose cache at this machine's prepared ligand PDBQTs.
+
+    ``ligand_key`` hashes the installed rdkit/meeko versions, so the keys in
+    ``fixtures/cache/poses.sqlite`` only resolve on a machine with the exact
+    chem stack that recorded them. Any other version -- CI's, a
+    contributor's -- prepares the same molecule under a different key, and
+    everything that rebuilds a pose from its cached PDBQT then fails with
+    ``STAGE_NOT_READY``.
+
+    Re-keying by InChIKey after ``library prepare`` keeps the fixture portable
+    without touching the product's cache semantics. Returns the rows updated.
+    """
+    import sqlite3
+
+    from spolia.chem import manifest as manifest_mod
+    from spolia.chem.preparer import prep_params
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.hashing import ligand_key
+    from spolia.core.paths import Workdir
+    from spolia.core.provenance import key_tool_versions
+
+    cfg = SpoliaConfig()
+    wd = Workdir.resolve(str(workdir))
+    entries = list(manifest_mod.read_manifest(wd.library_manifest(library)))
+    versions = key_tool_versions(ignore=cfg.project.ignore_tool_versions)
+    params = prep_params(cfg.library_prepare)
+    con = sqlite3.connect(wd.db)
+    try:
+        updated = 0
+        for entry in entries:
+            key = ligand_key(
+                inchikey=entry.fragment_id, prep_params=params, tool_versions=versions
+            )
+            cur = con.execute(
+                "UPDATE docks SET ligand_key=? WHERE fragment_id=? AND ligand_key<>?",
+                (key, entry.fragment_id, key),
+            )
+            updated += cur.rowcount
+        con.commit()
+    finally:
+        con.close()
+    return updated
