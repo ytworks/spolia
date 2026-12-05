@@ -666,3 +666,15 @@ def test_an_empty_shard_is_finished_before_any_pose_database_exists(
     assert dock["state"] == "ready", dock
     nxt = [c["command"] for c in before.json["result"]["next_commands"]]
     assert not any("dock run" in c for c in nxt), nxt
+
+    # A finished shard is not poses: suggesting `select run` here failed with
+    # POSES_NOT_CACHED and was then suggested again, so the loop span.
+    assert not any("select run" in c for c in nxt), nxt
+    blocked = {b["stage"]: b for b in before.json["result"]["blocked"]}
+    assert blocked["select"]["reason"] == "no_poses_cached", blocked
+    assert "--shard" in blocked["select"]["hint"]
+
+    # And the suggestion that does exist has to make progress.
+    for command in nxt:
+        res = run(*command.split()[1:])
+        assert res.exit_code == 0, res.stdout

@@ -255,6 +255,26 @@ def _dock_status(
         # stage's problem to report, not this one's.
         return st
 
+    # ``selectable`` is counted over the *whole* library, not this shard:
+    # selection ignores --shard, so whether it can run is a different
+    # question from whether this shard is finished.
+    counts: dict[str, Any] = {}
+    selectable = 0
+    if wd.db.is_file():
+        con = db.connect(wd.db, read_only=True)
+        try:
+            counts = db.dock_pose_counts(
+                con, receptor_key=rk, box_key=bk, dock_keys=plan.dock_keys
+            )
+            selectable = sum(
+                state.poses
+                for state in db.dock_pose_counts(
+                    con, receptor_key=rk, box_key=bk, dock_keys=full_plan.dock_keys
+                ).values()
+            )
+        finally:
+            con.close()
+
     # Before the database: an empty shard has nothing to dock and therefore
     # never creates one, so requiring a database first left a new workdir
     # being told to run the same empty shard for ever.
@@ -268,19 +288,12 @@ def _dock_status(
             "expected": 0,
             "docked": 0,
             "poses": 0,
+            "poses_selectable": selectable,
         }
         return st
 
     if not wd.db.is_file():
         return st
-
-    con = db.connect(wd.db, read_only=True)
-    try:
-        counts = db.dock_pose_counts(
-            con, receptor_key=rk, box_key=bk, dock_keys=plan.dock_keys
-        )
-    finally:
-        con.close()
 
     expected = len(plan.docks)
     # The same predicate dock run uses, so status cannot say "ready" about a
@@ -293,6 +306,7 @@ def _dock_status(
         "expected": expected,
         "docked": done,
         "poses": sum(state.poses for state in counts.values()),
+        "poses_selectable": selectable,
     }
     if expected == 0:
         return st
@@ -500,6 +514,11 @@ def collect(
         if stages[s["name"]].state is StageState.READY
         for token in s["provides"]
     }
+    # A shard with no ligands in it is finished, but it has not produced any
+    # poses: claiming poses_cached from that sent the loop to `select run`,
+    # which failed with POSES_NOT_CACHED and was then suggested again.
+    if not stages["dock"].detail.get("poses_selectable"):
+        provided.discard("poses_cached")
 
     next_commands: list[dict[str, str]] = []
     blocked: list[dict[str, str]] = []
@@ -509,7 +528,22 @@ def collect(
             continue
         unmet = [r for r in s["requires"] if r not in provided]
         cmd = f"spolia {s['command']} --json"
-        if unmet:
+        if unmet == ["poses_cached"] and stages["dock"].state is StageState.READY:
+            # The dock stage is done for what it was asked to do, but there
+            # are no poses to select: this is the empty-shard case, and
+            # "complete the earlier stage" would be a lie.
+            blocked.append(
+                {
+                    "stage": s["name"],
+                    "reason": "no_poses_cached",
+                    "hint": (
+                        "This shard holds no ligands, so it produced no poses. "
+                        "Dock the other shards -- spolia dock run --shard I/N "
+                        "--json for each I -- or drop --shard, then: " + cmd
+                    ),
+                }
+            )
+        elif unmet:
             blocked.append(
                 {
                     "stage": s["name"],
