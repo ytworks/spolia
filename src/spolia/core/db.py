@@ -121,21 +121,45 @@ class DockRow:
 
 
 def connect(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
-    """Open the store, creating and migrating it if needed."""
+    """Open the store, creating and migrating it if needed.
+
+    ``read_only=True`` never creates anything: it raises when the database is
+    absent, rather than quietly opening a writable connection and leaving an
+    empty database behind. Reading is what ``status`` and every ``ls`` do, and
+    a read that creates state breaks ``--dry-run`` and surprises the caller.
+    """
+    if read_only:
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        return _connect_read_only(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if read_only and path.is_file():
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0)
-    else:
-        con = sqlite3.connect(path, timeout=30.0, isolation_level=None)
+    con = sqlite3.connect(path, timeout=30.0, isolation_level=None)
     con.row_factory = sqlite3.Row
-    if not read_only:
-        # WAL lets a reader (dock status) proceed while the writer commits.
-        con.execute("PRAGMA journal_mode=WAL")
-        con.execute("PRAGMA synchronous=NORMAL")
-        con.execute("PRAGMA foreign_keys=ON")
-        con.executescript(_SCHEMA)
-        _migrate(con)
+    # WAL lets a reader (dock status) proceed while the writer commits.
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("PRAGMA foreign_keys=ON")
+    con.executescript(_SCHEMA)
+    _migrate(con)
     return con
+
+
+def _connect_read_only(path: Path) -> sqlite3.Connection:
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def reader(path: Path) -> sqlite3.Connection | None:
+    """A read-only connection, or None when there is no database yet.
+
+    The alternative -- callers testing ``path.is_file()`` themselves before
+    connecting -- is the shape that let ``dock run --dry-run`` create the
+    database it was only supposed to read.
+    """
+    if not path.is_file():
+        return None
+    return _connect_read_only(path)
 
 
 def _migrate(con: sqlite3.Connection) -> None:

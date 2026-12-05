@@ -270,9 +270,14 @@ def migrate_body(ctx: Ctx) -> Envelope:
 
     db_version: int | None = None
     if ctx.workdir.db.is_file():
-        # connect() runs the schema and refuses a newer one, which is the
-        # migration for the database side.
-        con = db.connect(ctx.workdir.db)
+        # Under --dry-run this must only look: a writable connection applies
+        # the schema and checkpoints on close, which is a change to the
+        # workdir. The version check itself is a read either way.
+        con = (
+            db.connect(ctx.workdir.db, read_only=True)
+            if ctx.dry_run
+            else db.connect(ctx.workdir.db)
+        )
         try:
             row = con.execute(
                 "SELECT value FROM meta WHERE key='schema_version'"

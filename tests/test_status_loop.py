@@ -39,11 +39,45 @@ from tests.cli_harness import empty_shard, rekey_pose_cache, run
 
 from spolia.core.exitcodes import Exit
 
+#: The repository fixtures, for the session-scoped template below.
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+
 pytestmark = pytest.mark.chem
 
 #: Enough steps to finish the pipeline from scratch, and short enough that a
 #: livelock is reported rather than waited on.
 MAX_STEPS = 12
+
+
+@pytest.fixture(scope="session")
+def _prepared_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A prepared workdir, built once.
+
+    Preparing 30 ligands costs rdkit and meeko work, and the matrix below runs
+    dozens of cases. Building it once and copying keeps the configuration
+    cross-product affordable, which is the point of having one.
+    """
+    import os
+
+    root = tmp_path_factory.mktemp("prepared-template")
+    here = Path.cwd()
+    try:
+        os.chdir(root)
+        _prepare(root, FIXTURES, with_poses=True)
+    finally:
+        os.chdir(here)
+    return root
+
+
+def _from_template(workdir: Path, template: Path) -> None:
+    for item in template.iterdir():
+        target = workdir / item.name
+        if item.is_dir():
+            shutil.copytree(item, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, target)
+    # The template's spolia.toml, if any, must not leak into the case.
+    (workdir / "spolia.toml").unlink(missing_ok=True)
 
 
 def _prepare(workdir: Path, fixtures: Path, *, with_poses: bool) -> None:
@@ -180,24 +214,82 @@ def test_the_loop_terminates_with_cached_poses(workdir: Path, fixtures: Path) ->
     assert any("report build" in c for c in taken), taken
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        pytest.param('[dock]\nshard = "0/64"\n', id="one-shard"),
-        pytest.param('[dock]\nstore_poses = "none"\n', id="store-poses-none"),
-        pytest.param("[dock]\nmax_fragments = 1\n", id="max-fragments"),
-        pytest.param(
-            '[select]\nset_size = 4\nsubpockets = "poses"\n', id="other-set-size"
+#: Keeps each case's selection trivial. The matrix is about what the stages
+#: consider done and what the loop then advises, not about search quality, and
+#: a real search per case made the matrix too slow to keep in CI -- which is
+#: where it has to run to be worth having.
+_CHEAP_SELECT = "[select]\nper_subpocket = 2\nshortlist_size = 12\ntrials = 8\n"
+
+
+def _config_matrix() -> list[tuple[str, str]]:
+    """Cross-product of the knobs that have interacted badly before.
+
+    One knob at a time is not enough: an empty shard was handled, and
+    ``--store-poses none`` was handled, and the combination of the two gave
+    advice that could not be followed. So they are crossed rather than listed.
+    """
+    import itertools
+
+    shards = {"no-shard": "", "empty-shard": "SHARD"}
+    storage = {"store-all": 'store_poses = "all"', "store-none": 'store_poses = "none"'}
+    out: list[tuple[str, str]] = []
+    for (s_id, s_val), (p_id, p_val) in itertools.product(
+        shards.items(), storage.items()
+    ):
+        lines = [v for v in (s_val, p_val) if v]
+        out.append(
+            (
+                f"{s_id}+{p_id}",
+                "[dock]\n" + "\n".join(lines) + "\n\n" + _CHEAP_SELECT,
+            )
+        )
+    # And the knobs that change what "done" means later in the pipeline.
+    out += [
+        ("one-fragment", "[dock]\nmax_fragments = 1\n\n" + _CHEAP_SELECT),
+        ("set-size-2", "[select]\nset_size = 2\nper_subpocket = 2\ntrials = 8\n"),
+        (
+            "subpockets-poses",
+            '[select]\nsubpockets = "poses"\nper_subpocket = 2\ntrials = 8\n',
         ),
-        pytest.param('[report]\nformat = ["json", "md", "csv"]\n', id="several-formats"),
-    ],
-)
+        (
+            "three-formats",
+            '[report]\nformat = ["json", "md", "csv"]\n\n' + _CHEAP_SELECT,
+        ),
+        (
+            "no-poses-in-report",
+            "[report]\ninclude_poses = false\n\n" + _CHEAP_SELECT,
+        ),
+    ]
+    return out
+
+
+def _drop_poses(workdir: Path) -> None:
+    """Docks that completed but kept nothing -- the state --store-poses none
+    leaves behind, and where the last two rounds of bugs lived."""
+    import sqlite3
+
+    con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+    try:
+        con.execute("DELETE FROM poses")
+        con.commit()
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("poses", ["with-poses", "scores-only"])
+@pytest.mark.parametrize("config", [pytest.param(c, id=i) for i, c in _config_matrix()])
 def test_the_loop_terminates_under_each_configuration(
-    workdir: Path, fixtures: Path, config: str
+    workdir: Path, fixtures: Path, config: str, poses: str, _prepared_template: Path
 ) -> None:
     """Shards, pose storage, limits, set sizes and formats all change what the
-    stages consider done. Each one has to leave the loop finite and honest."""
-    _prepare(workdir, fixtures, with_poses=True)
+    stages consider done, and they combine -- with each other and with whether
+    any poses were kept. Each combination has to leave the loop finite, and
+    every suggestion it makes has to work."""
+    _from_template(workdir, _prepared_template)
+    if poses == "scores-only":
+        _drop_poses(workdir)
+    if "SHARD" in config:
+        config = config.replace("SHARD", f'shard = "{empty_shard()}/64"')
     (workdir / "spolia.toml").write_text(config)
     _drive_loop(workdir)
 

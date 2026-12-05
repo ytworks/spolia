@@ -196,8 +196,16 @@ def run_body(ctx: Ctx) -> Envelope:
         )
 
     db_path = ctx.workdir.db
-    with db.writer(db_path) as con:
-        have = db.dock_pose_counts(con, receptor_key=rk, box_key=bk)
+    # Read-only, and nothing at all when there is no database: planning a run
+    # must not bring one into being. ``dock run --dry-run`` used to create
+    # db/spolia.sqlite, which breaks the promise --dry-run is for.
+    reader = db.reader(db_path)
+    have: dict[str, Any] = {}
+    if reader is not None:
+        try:
+            have = db.dock_pose_counts(reader, receptor_key=rk, box_key=bk)
+        finally:
+            reader.close()
 
     def _satisfied(dock_key: str) -> bool:
         state = have.get(dock_key)
@@ -500,17 +508,22 @@ def _estimate(
 
     per_ligand = None
     source = "prior"
-    if con_path.is_file():
+    # Reading the history is a read. A writable connection here applied the
+    # schema and checkpointed on close, so estimating the cost of a run
+    # modified the workdir -- under --dry-run of all things.
+    con = db.reader(con_path)
+    if con is not None:
         try:
-            with db.writer(con_path) as con:
-                row = con.execute(
-                    "SELECT AVG(wall_s) AS a FROM docks WHERE status='ok' AND wall_s>0"
-                ).fetchone()
+            row = con.execute(
+                "SELECT AVG(wall_s) AS a FROM docks WHERE status='ok' AND wall_s>0"
+            ).fetchone()
             if row and row["a"]:
                 per_ligand = float(row["a"])
                 source = "history"
         except Exception:
             per_ligand = None
+        finally:
+            con.close()
     if per_ligand is None:
         per_ligand = PRIOR_SECONDS_PER_LIGAND_AT_EXH8 * (cfg.exhaustiveness / 8.0)
 

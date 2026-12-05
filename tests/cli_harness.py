@@ -124,22 +124,34 @@ def rekey_pose_cache(workdir: Path, library: str = "default") -> int:
     return rebound
 
 
-def empty_shard(count: int = 64, *, library_size: int | None = None) -> int:
-    """The index of a shard that holds no ligands, found without side effects.
+def empty_shard(count: int = 64, *, workdir: Path | None = None) -> int:
+    """The index of a shard that holds no ligands.
 
     Which shard is empty depends on the dock keys, which hash the installed
-    tool versions, so it has to be discovered rather than hardcoded. The probe
-    must be a ``--dry-run``: probing with a real ``dock run`` docks the first
-    non-empty shard it tries, which stores poses and quietly destroys the
-    premise of any test that wanted an empty one.
+    tool versions, so it has to be computed rather than hardcoded. It is
+    computed through the same planner the CLI uses -- in process, so it is
+    side-effect-free by construction and costs no CLI invocations. Probing
+    with a real ``dock run`` docked the first non-empty shard it tried, which
+    stored poses and quietly destroyed the premise of any test that wanted an
+    empty one.
     """
-    for index in range(count):
-        res = run("dock", "run", "--shard", f"{index}/{count}", "--dry-run", "--json")
-        assert res.exit_code == 0, res.stdout
-        plan = res.json["result"].get("plan") or [{}]
-        if plan[0].get("items") == 0 and plan[0].get("cached") == 0:
-            return index
-    raise AssertionError(
-        f"no empty shard among {count}"
-        + (f" for {library_size} ligand(s)" if library_size else "")
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.paths import Workdir
+    from spolia.docking.plan import plan_docks
+    from spolia.receptor.prepare import read_meta
+
+    wd = Workdir.resolve(str(workdir) if workdir else ".")
+    prepared = [
+        meta for d in wd.iter_prepared_receptors() if (meta := read_meta(d / "meta.json"))
+    ]
+    assert prepared, f"no prepared receptor in {wd.root}"
+    plan = plan_docks(
+        SpoliaConfig(),
+        wd,
+        receptor_key=str(prepared[0].get("receptor_key")),
+        box_key=str(prepared[0].get("box_key")),
     )
+    for index in range(count):
+        if not plan.limited(shard=f"{index}/{count}", max_fragments=0).docks:
+            return index
+    raise AssertionError(f"no empty shard among {count} for {len(plan.docks)} ligand(s)")

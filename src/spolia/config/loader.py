@@ -72,12 +72,64 @@ def _flatten(tree: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     return flat
 
 
-def _normalize_toml(raw: dict[str, Any]) -> dict[str, Any]:
+def _check_top_level(raw: dict[str, Any], label: str) -> None:
+    """Reject top-level keys that cannot take effect.
+
+    A section with a scalar where a table belongs, or a misspelt section name,
+    used to be skipped: the file parsed, the command ran, and not one of its
+    settings applied. A configuration that configures nothing is the quietest
+    way to get the wrong answer, so it is an error naming the key -- the same
+    treatment an unknown key *inside* a section already got.
+    """
+    import difflib
+
+    known = (
+        {"schema_version"}
+        | {part.split(".")[0] for part in TOML_SECTIONS}
+        | _MODEL_SECTIONS
+    )
+    violations: list[dict[str, Any]] = []
+    for key, value in raw.items():
+        if key not in known:
+            suggestions = difflib.get_close_matches(key, sorted(known), n=3)
+            violations.append(
+                {
+                    "loc": key,
+                    "got": _jsonable(value),
+                    "constraint": "unknown configuration section",
+                    "type": "unknown_section",
+                    "did_you_mean": suggestions,
+                }
+            )
+        elif key != "schema_version" and not isinstance(value, dict):
+            violations.append(
+                {
+                    "loc": key,
+                    "got": _jsonable(value),
+                    "constraint": f"{key!r} must be a table/object of settings",
+                    "type": "section_not_a_table",
+                }
+            )
+    if violations:
+        raise ConfigInvalid(
+            f"Configuration has {len(violations)} key(s) that would not take "
+            f"effect: {label}",
+            details={"path": label, "violations": violations},
+            hint=(
+                "Fix the keys in error.details.violations; "
+                "spolia config init --json writes a valid skeleton, and "
+                "spolia schema --json lists every section."
+            ),
+        )
+
+
+def _normalize_toml(raw: dict[str, Any], label: str = "config") -> dict[str, Any]:
     """Map the TOML layout onto the model layout.
 
     TOML uses ``[library.import]`` and ``[receptor.box]`` with ``center``/``size``
     tables; the models use ``library_import`` and flat ``center_x`` style keys.
     """
+    _check_top_level(raw, label)
     out: dict[str, Any] = {}
     if "schema_version" in raw:
         out["schema_version"] = raw["schema_version"]
@@ -212,7 +264,7 @@ def read_config_file(path: Path) -> dict[str, Any]:
         raise ConfigInvalid(
             f"Config root must be a table/object: {path}", details={"path": str(path)}
         )
-    return _normalize_toml(raw)
+    return _normalize_toml(raw, str(path))
 
 
 def read_config_stdin() -> dict[str, Any]:
@@ -241,7 +293,7 @@ def read_config_stdin() -> dict[str, Any]:
             ) from exc
     if not isinstance(raw, dict):
         raise ConfigInvalid("Config on stdin must be a JSON object.")
-    return _normalize_toml(raw)
+    return _normalize_toml(raw, "stdin")
 
 
 def env_overrides(environ: dict[str, str] | None = None) -> dict[str, Any]:
