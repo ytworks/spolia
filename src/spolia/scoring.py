@@ -108,6 +108,9 @@ class SetScore:
             "fragments": [
                 {
                     "fragment_id": p.fragment_id,
+                    # Carried so a report can look the pose's coordinates back
+                    # up exactly, rather than guessing from the fragment id.
+                    "dock_key": p.dock_key,
                     "mode_index": p.mode_index,
                     "inter": round(p.inter, 3),
                     "heavy_atoms": p.n_heavy,

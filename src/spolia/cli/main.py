@@ -223,6 +223,68 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
+report_app = _app(
+    help="Turn a selection into shareable report artifacts.",
+    cls=_GroupRequiringVerb,
+)
+app.add_typer(report_app, name="report")
+
+
+@report_app.command("build")
+def report_build(
+    format_: list[str] = typer.Option(
+        None,
+        "--format",
+        click_type=click.Choice(["json", "md", "csv", "html", "sdf", "pdb-complex"]),
+        help="Output format (repeatable). json is the machine artifact.",
+    ),
+    out: str = typer.Option(
+        None, "--out", help="Output directory; defaults to reports/<run_id>."
+    ),
+    top_k: int = typer.Option(None, "--top-k", help="Sets to include."),
+    select_key: str = typer.Option(
+        None, "--select-key", help="Report a specific selection run."
+    ),
+    title: str = typer.Option(None, "--title", help="Report title."),
+    include_poses: bool = typer.Option(
+        None,
+        "--include-poses/--no-include-poses",
+        help="Write pose geometry for sdf/pdb-complex.",
+    ),
+    embed_images: bool = typer.Option(
+        None,
+        "--embed-images/--no-embed-images",
+        help="Embed 2D structures in the HTML report.",
+    ),
+) -> None:
+    """Build report artifacts from the latest (or a named) selection."""
+    from spolia.cli.report_cmd import build_body
+
+    def body(ctx: object) -> object:
+        return build_body(
+            ctx,  # type: ignore[arg-type]
+            formats=list(format_ or []),
+            out_dir=out,
+            top_k=top_k,
+            select_key=select_key,
+            title=title,
+            include_poses=True if include_poses is None else include_poses,
+            embed_images=True if embed_images is None else embed_images,
+        )
+
+    run_command(
+        click.get_current_context(),
+        "report build",
+        body,  # type: ignore[arg-type]
+        flag_map={
+            "top_k": "report.top_k",
+            "title": "report.title",
+            "include_poses": "report.include_poses",
+            "embed_images": "report.embed_images",
+        },
+    )
+
+
 select_app = _app(
     help="Select fragment sets that cover the pocket, using Optuna.",
     cls=_GroupRequiringVerb,

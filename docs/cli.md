@@ -439,6 +439,38 @@ Convert a receptor PDB plus a box into a docking-ready PDBQT.
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
+### `spolia report build`
+
+Build report artifacts from the latest (or a named) selection.
+
+Requires: `sets_selected`
+
+| Option | Type | Default | Cache key | Help |
+|---|---|---|---|---|
+| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
+| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
+| `--embed-images` | boolean |  |  | Embed 2D structures in the HTML report. |
+| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
+| `--format` | string (json/md/csv/html/sdf/pdb-complex) |  |  | Output format (repeatable). json is the machine artifact. |
+| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
+| `--include-poses` | boolean |  |  | Write pose geometry for sdf/pdb-complex. |
+| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
+| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
+| `--out` | string |  |  | Output directory; defaults to reports/<run_id>. |
+| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
+| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
+| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
+| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
+| `--seed` | integer |  |  | Base random seed (default 42). |
+| `--select-key` | string |  |  | Report a specific selection run. |
+| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
+| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
+| `--title` | string |  |  | Report title. |
+| `--top-k` | integer |  |  | Sets to include. |
+| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
+| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
+
 ### `spolia schema`
 
 Dump the machine-readable capability description of this CLI.

@@ -1,0 +1,356 @@
+"""Report building.
+
+Every format must carry the caveats, because a report is where a misread score
+does the most damage. And the SDF must have bonds: a coordinates-only SDF is
+close to useless to a chemist, which is the bug these tests pin.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from spolia.report import builders
+from spolia.report.builders import CAVEATS, ReportInputs
+
+pytestmark = pytest.mark.chem
+
+
+def _inputs(sets: list[dict] | None = None) -> ReportInputs:
+    return ReportInputs(
+        sets=sets
+        if sets is not None
+        else [
+            {
+                "score": 25.4011,
+                "score_per_fragment": 8.467,
+                "terms": {"subpocket_coverage": 1.0, "overlap_penalty": 0.0},
+                "geometry": {
+                    "clashes": 0,
+                    "min_centroid_dist": 7.1,
+                    "subpockets": [1, 1, 2],
+                },
+                "feasible": True,
+                "fragments": [
+                    {
+                        "fragment_id": "AAA-BBB-C",
+                        "dock_key": "blake2b:1",
+                        "mode_index": 0,
+                        "inter": -5.39,
+                        "ligand_efficiency": 0.539,
+                        "heavy_atoms": 10,
+                        "subpocket": 1,
+                        "centroid": [1.0, 2.0, 3.0],
+                        "smiles": "NC(=O)c1cccc(Cl)c1",
+                    }
+                ],
+                "implied_linked": {
+                    "heavy_atoms": 37,
+                    "approx_mw": 492.0,
+                    "exceeds_lead_like": True,
+                },
+            }
+        ],
+        search={
+            "sampler": "bruteforce",
+            "optimality": "proven",
+            "trials": 4960,
+            "space_size": 4960,
+            "sampler_reason": "within budget",
+        },
+        space={"encoding": "canonical-pool", "space_size": 4960},
+        subpockets={"method": "receptor", "count": 5, "occupied": 2},
+        shortlist={"selected": 32, "poses_considered": 598},
+        comparison=None,
+        warnings=[{"code": "W", "message": "m", "hint": "h"}],
+        receptor={"receptor_key": "blake2b:rk", "pdb": "/x/p.pdb"},
+        library="default",
+        spolia_version="0.1.0",
+    )
+
+
+@pytest.mark.parametrize("fmt", ["json", "md", "csv", "html"])
+def test_every_text_format_states_the_caveats(fmt: str, tmp_path: Path) -> None:
+    """The score invites misreading, so no format may omit the warning."""
+    inputs = _inputs()
+    path = tmp_path / f"report.{fmt}"
+    {
+        "json": builders.build_json,
+        "md": builders.build_markdown,
+        "csv": builders.build_csv,
+        "html": builders.build_html,
+    }[fmt](inputs, path, top_k=5)
+    text = path.read_text()
+    if fmt == "csv":
+        # A CSV cannot carry prose, so it carries the derived flag instead.
+        assert "implied_exceeds_lead_like" in text
+        return
+    assert "NOT a predicted binding affinity" in text
+    assert "WITHIN THE SHORTLIST" in text
+
+
+def test_json_report_is_the_machine_artifact(tmp_path: Path) -> None:
+    path = builders.build_json(_inputs(), tmp_path / "report.json", top_k=5)
+    payload = json.loads(path.read_text())
+    assert payload["search"]["optimality"] == "proven"
+    assert payload["caveats"] == list(CAVEATS)
+    assert len(payload["sets"]) == 1
+    assert payload["sets"][0]["fragments"][0]["ligand_efficiency"] == 0.539
+
+
+def test_csv_is_one_row_per_fragment(tmp_path: Path) -> None:
+    path = builders.build_csv(_inputs(), tmp_path / "report.csv", top_k=5)
+    rows = list(csv.DictReader(path.read_text().splitlines()))
+    assert len(rows) == 1
+    assert rows[0]["fragment_id"] == "AAA-BBB-C"
+    assert rows[0]["ligand_efficiency"] == "0.539"
+    assert rows[0]["implied_exceeds_lead_like"] == "True"
+
+
+def test_markdown_warns_about_lead_like_size(tmp_path: Path) -> None:
+    text = builders.build_markdown(_inputs(), tmp_path / "report.md", top_k=5).read_text()
+    assert "Above lead-like size" in text
+    assert "37 heavy" in text
+
+
+def test_html_is_self_contained_and_theme_aware(tmp_path: Path) -> None:
+    text = builders.build_html(_inputs(), tmp_path / "report.html", top_k=5).read_text()
+    assert text.startswith("<!doctype html>")
+    assert "prefers-color-scheme: dark" in text
+    # No external *resources*: a shared report must render offline. An SVG
+    # namespace URI is not a fetch, so the check is on linked resources.
+    assert "src=" not in text
+    assert 'href="http' not in text and "href='http" not in text
+    assert "@import" not in text
+    # The 2D structure is inlined, not linked.
+    assert "<svg" in text
+
+
+def test_html_degrades_without_images(tmp_path: Path) -> None:
+    text = builders.build_html(
+        _inputs(), tmp_path / "report.html", top_k=5, embed_images=False
+    ).read_text()
+    assert "<svg" not in text
+    assert "AAA-BBB-C" in text
+
+
+def test_html_escapes_untrusted_identifiers(tmp_path: Path) -> None:
+    sets = _inputs().sets
+    sets[0]["fragments"][0]["fragment_id"] = "<script>alert(1)</script>"
+    sets[0]["fragments"][0].pop("smiles", None)
+    text = builders.build_html(
+        _inputs(sets), tmp_path / "report.html", top_k=5
+    ).read_text()
+    assert "<script>alert(1)</script>" not in text
+    assert "&lt;script&gt;" in text
+
+
+def test_empty_selection_produces_a_valid_but_empty_report(tmp_path: Path) -> None:
+    path = builders.build_json(_inputs([]), tmp_path / "report.json", top_k=5)
+    assert json.loads(path.read_text())["sets"] == []
+
+
+# --- pose rebuilding --------------------------------------------------------
+
+
+def test_coordinate_substitution_refuses_a_mismatch() -> None:
+    from spolia.report.poses import substitute_coordinates
+
+    pdbqt = (
+        "ROOT\n"
+        "ATOM      1  C   UNL     1       0.000   0.000   0.000  1.00  0.00    +0.0 C \n"
+        "ENDROOT\nTORSDOF 0\n"
+    )
+    with pytest.raises(ValueError, match="scrambled"):
+        substitute_coordinates(pdbqt, np.zeros((2, 3), dtype=np.float32))
+
+
+def test_coordinate_substitution_writes_in_order() -> None:
+    from spolia.report.poses import substitute_coordinates
+
+    pdbqt = (
+        "ROOT\n"
+        "ATOM      1  C   UNL     1       0.000   0.000   0.000  1.00  0.00    +0.0 C \n"
+        "ATOM      2  N   UNL     1       1.000   1.000   1.000  1.00  0.00    -0.1 N \n"
+        "ENDROOT\nTORSDOF 0\n"
+    )
+    out = substitute_coordinates(
+        pdbqt, np.array([[9.5, 8.25, 7.125], [1.5, 2.5, 3.5]], dtype=np.float32)
+    )
+    lines = [x for x in out.splitlines() if x.startswith("ATOM")]
+    assert lines[0][30:54] == "   9.500   8.250   7.125"
+    assert lines[1][30:54] == "   1.500   2.500   3.500"
+    # Everything outside the coordinate columns is preserved.
+    assert lines[0].endswith(" C ")
+
+
+# --- CLI, from the recorded cache -------------------------------------------
+
+
+@pytest.fixture
+def selected(workdir: Path, fixtures: Path) -> dict[str, str]:
+    """A workdir with poses, a receptor and a completed selection."""
+    from tests.cli_harness import run
+
+    cache = fixtures / "cache" / "poses.sqlite"
+    if not cache.is_file():
+        pytest.skip("recorded pose cache fixture is absent")
+    (workdir / "db").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(cache, workdir / "db" / "spolia.sqlite")
+
+    box = json.loads((fixtures / "receptor" / "pocket.box.json").read_text())
+    run(
+        "receptor",
+        "prepare",
+        "--pdb",
+        str(fixtures / "receptor" / "pocket.pdb"),
+        "--center-x",
+        str(box["center"]["x"]),
+        "--center-y",
+        str(box["center"]["y"]),
+        "--center-z",
+        str(box["center"]["z"]),
+        "--size-x",
+        str(box["size"]["x"]),
+        "--size-y",
+        str(box["size"]["y"]),
+        "--size-z",
+        str(box["size"]["z"]),
+        "--json",
+    )
+    res = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
+    assert res.exit_code == 0, res.stdout
+    con = sqlite3.connect(cache)
+    try:
+        rk, bk = con.execute("SELECT receptor_key, box_key FROM docks LIMIT 1").fetchone()
+    finally:
+        con.close()
+    return {"receptor_key": rk, "box_key": bk}
+
+
+def test_report_build_writes_the_text_formats(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    from tests.cli_harness import run
+
+    res = run(
+        "report",
+        "build",
+        "--format",
+        "json",
+        "--format",
+        "md",
+        "--format",
+        "csv",
+        "--format",
+        "html",
+        "--json",
+    )
+    assert res.exit_code == 0, res.stdout
+    written = {Path(p).name for p in res.json["result"]["written"]}
+    assert written == {"report.json", "report.md", "report.csv", "report.html"}
+    out = Path(res.json["result"]["out_dir"])
+    assert json.loads((out / "report.json").read_text())["sets"]
+    assert "NOT a predicted binding affinity" in (out / "report.html").read_text()
+
+
+def test_report_before_selection_is_a_precondition_error(
+    workdir: Path, fixtures: Path
+) -> None:
+    from tests.cli_harness import run
+
+    from spolia.core.exitcodes import Exit
+
+    res = run("report", "build", "--json")
+    assert res.exit_code == int(Exit.PRECONDITION)
+    assert "spolia select run" in res.json["error"]["hint"]
+
+
+def test_report_replays_the_selection_warnings(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    """A reader of the report must see what the search could not prove."""
+    from tests.cli_harness import run
+
+    res = run("report", "build", "--format", "json", "--json")
+    codes = {w["code"] for w in res.json["warnings"]}
+    assert codes, "selection warnings were not carried into the report"
+
+
+def test_report_dry_run_writes_nothing(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    from tests.cli_harness import run
+
+    before = sorted(str(p) for p in workdir.rglob("*"))
+    res = run("report", "build", "--format", "json", "--dry-run", "--json")
+    assert res.json["result"]["dry_run"] is True
+    assert sorted(str(p) for p in workdir.rglob("*")) == before
+
+
+def test_sdf_has_bonds_not_just_coordinates(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    """A coordinates-only SDF is nearly useless; connectivity is the point.
+
+    Needs the cached ligand PDBQTs, so the library is prepared first.
+    """
+    from rdkit import Chem, RDLogger
+    from tests.cli_harness import run
+
+    RDLogger.DisableLog("rdApp.*")
+    imported = run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--json",
+    )
+    assert imported.exit_code == 0
+    assert run("library", "prepare", "--json").exit_code == 0
+
+    res = run("report", "build", "--format", "sdf", "--json")
+    assert res.exit_code == 0, res.stdout
+    sdf = Path(res.json["result"]["written"][0])
+    assert sdf.name == "best_set.sdf"
+
+    mols = list(Chem.SDMolSupplier(str(sdf), removeHs=False))
+    assert mols and all(m is not None for m in mols)
+    for mol in mols:
+        assert mol.GetNumBonds() > 0, "the SDF has no connectivity"
+        assert mol.GetConformer().Is3D()
+        assert mol.HasProp("inter_kcal_per_mol")
+        # A bonded molecule round-trips to a single connected SMILES.
+        assert "." not in Chem.MolToSmiles(Chem.RemoveHs(mol))
+
+
+def test_complex_pdb_holds_receptor_and_fragments(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    from tests.cli_harness import run
+
+    run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--json",
+    )
+    run("library", "prepare", "--json")
+    res = run("report", "build", "--format", "pdb-complex", "--json")
+    assert res.exit_code == 0, res.stdout
+    pdb = Path(res.json["result"]["written"][0])
+    text = pdb.read_text()
+    assert text.count("ATOM  ") > 500, "the receptor is missing"
+    assert "HETATM" in text, "the fragments are missing"
+    assert "LIG" in text
+    # Each fragment is its own chain so they can be coloured separately.
+    chains = {line[21] for line in text.splitlines() if line.startswith("HETATM")}
+    assert len(chains) >= 2
+    assert "NOT a predicted affinity" in text
