@@ -38,6 +38,13 @@ KEY_PARAMS = (
     "pains",
     "max_records",
     "sample",
+    # These change which molecules are read, so they change the result:
+    # switching --smiles-column between two SMILES columns in one CSV
+    # produced a different manifest under the same key, and the second run
+    # then reused the first one's manifest.
+    "smiles_column",
+    "id_column",
+    "id_property",
 )
 
 
@@ -80,11 +87,18 @@ def _resolve_inputs(cfg: LibraryImportConfig) -> list[Path]:
 
 
 def key_for(
-    cfg: LibraryImportConfig, paths: list[Path]
+    cfg: LibraryImportConfig, paths: list[Path], *, seed: int | None = None
 ) -> tuple[str, list[dict[str, str]]]:
-    """Compute the library cache key from input *contents* plus parameters."""
+    """Compute the library cache key from input *contents* plus parameters.
+
+    ``seed`` only matters when ``--sample`` is in effect, and then it decides
+    which molecules survive, so it belongs in the key exactly then: adding it
+    unconditionally would re-key every library for no reason.
+    """
     inputs = [{"path": str(p), "digest": file_digest(p)} for p in paths]
     params = {k: getattr(cfg, k) for k in KEY_PARAMS}
+    if cfg.sample:
+        params["sample_seed"] = seed
     return library_key(
         input_digests=[i["digest"] for i in inputs], import_params=params
     ), inputs
@@ -93,7 +107,7 @@ def key_for(
 def run_import(cfg: LibraryImportConfig, *, seed: int = 42) -> ImportResult:
     """Read, standardize, filter and dedupe. Pure: writes nothing."""
     paths = _resolve_inputs(cfg)
-    key, inputs = key_for(cfg, paths)
+    key, inputs = key_for(cfg, paths, seed=seed)
     params = {k: getattr(cfg, k) for k in KEY_PARAMS}
 
     attrition = filters.Attrition()

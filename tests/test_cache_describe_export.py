@@ -434,3 +434,30 @@ def test_selection_only_considers_the_requested_library(
     # set of molecules the caller never asked about.
     assert res.exit_code in {int(Exit.PRECONDITION), int(Exit.NO_RESULTS)}, res.stdout
     assert not res.json.get("result", {}).get("sets")
+
+
+def test_status_advances_past_docking_once_the_poses_are_there(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """AGENTS.md documents one loop: read next_commands[0], run it, repeat.
+
+    The dock, select and report stages were never computed, so a workdir
+    holding every pose it needs still reported dock as ``missing`` and kept
+    handing back ``dock run`` -- which was a full cache hit. The loop could
+    not terminate."""
+    status = run("status", "--json")
+    assert status.exit_code == 0, status.stdout
+    stages = status.json["result"]["stages"]
+    assert stages["dock"]["state"] == "ready", stages["dock"]
+    assert stages["dock"]["docked"] == stages["dock"]["expected"]
+    assert stages["select"]["state"] == "ready"
+
+    # The only thing left is the report, and running it finishes the loop.
+    nxt = status.json["result"]["next_commands"]
+    assert nxt and nxt[0]["command"] == "spolia report build --json", nxt
+    assert run("report", "build", "--json").exit_code == 0
+    after = run("status", "--json")
+    assert after.json["result"]["stages"]["report"]["state"] == "ready"
+    assert not after.json["result"]["next_commands"], (
+        "with every stage ready the loop must stop"
+    )

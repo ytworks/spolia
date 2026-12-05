@@ -18,7 +18,7 @@ def import_body(ctx: Ctx) -> Envelope:
     name = cfg.name
 
     paths = _resolve_inputs(cfg)
-    key, inputs = key_for(cfg, paths)
+    key, inputs = key_for(cfg, paths, seed=ctx.config.project.seed)
     manifest_path = ctx.workdir.library_manifest(name)
     meta_path = ctx.workdir.library_meta(name)
     existing = manifest.read_meta(meta_path)

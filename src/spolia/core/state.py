@@ -206,6 +206,132 @@ def _receptor_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
     return st
 
 
+def _resolved_receptor(wd: Workdir, cfg: SpoliaConfig) -> dict[str, Any] | None:
+    """The prepared receptor the later stages would use, if it is unambiguous."""
+    from spolia.receptor.prepare import read_meta
+
+    prepared = [
+        m for d in wd.iter_prepared_receptors() if (m := read_meta(d / "meta.json"))
+    ]
+    if not prepared:
+        return None
+    if cfg.receptor.box.is_complete:
+        from spolia.core.hashing import box_key as make_box_key
+
+        want = make_box_key(center=cfg.receptor.box.center, size=cfg.receptor.box.size)
+        prepared = [m for m in prepared if m.get("box_key") == want]
+    return prepared[0] if len(prepared) == 1 else None
+
+
+def _dock_status(
+    wd: Workdir, cfg: SpoliaConfig, prepare: StageStatus, receptor: StageStatus
+) -> StageStatus:
+    """Readiness of ``dock run``, read from the pose database.
+
+    Without this the stage stayed ``missing`` on a workdir holding every pose
+    it needs, so ``next_commands[0]`` kept saying ``dock run`` -- which was a
+    full cache hit -- and the documented status loop never advanced.
+    """
+    st = StageStatus(name="dock")
+    if prepare.state is StageState.MISSING or receptor.state is StageState.MISSING:
+        return st
+    if not wd.db.is_file():
+        return st
+    meta = _resolved_receptor(wd, cfg)
+    if meta is None:
+        st.reason = "receptor_ambiguous"
+        return st
+
+    from spolia.core import db
+    from spolia.docking.plan import plan_docks
+
+    rk, bk = str(meta.get("receptor_key")), str(meta.get("box_key"))
+    try:
+        plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk)
+    except Exception:
+        # status must never fail: an unreadable manifest is the library
+        # stage's problem to report, not this one's.
+        return st
+
+    con = db.connect(wd.db, read_only=True)
+    try:
+        counts = db.dock_pose_counts(
+            con, receptor_key=rk, box_key=bk, dock_keys=plan.dock_keys
+        )
+    finally:
+        con.close()
+
+    expected = len(plan.docks)
+    done = sum(1 for status, _ in counts.values() if status == "ok")
+    st.detail = {
+        "library": plan.library,
+        "receptor_key": rk,
+        "box_key": bk,
+        "expected": expected,
+        "docked": done,
+        "poses": sum(n for _, n in counts.values()),
+    }
+    if expected == 0 or done == 0:
+        return st
+    if done < expected:
+        st.state = StageState.PARTIAL
+        st.reason = f"{expected - done} of {expected} ligand(s) not yet docked"
+    else:
+        st.state = StageState.READY
+    return st
+
+
+def _subpockets_status(
+    wd: Workdir, cfg: SpoliaConfig, receptor: StageStatus
+) -> StageStatus:
+    """Sub-pockets are derived inside ``select``, so the stage is ready as soon
+    as the route it is configured to use is available."""
+    st = StageStatus(name="subpockets")
+    if receptor.state is StageState.MISSING:
+        return st
+    st.detail = {"method": cfg.select.subpockets}
+    if cfg.select.subpockets == "file":
+        from pathlib import Path as _Path
+
+        if not cfg.select.subpockets_file:
+            st.reason = "subpockets_file_not_configured"
+            return st
+        if not _Path(cfg.select.subpockets_file).is_file():
+            st.reason = "subpockets_file_missing"
+            return st
+    st.state = StageState.READY
+    return st
+
+
+def _select_status(wd: Workdir, cfg: SpoliaConfig, dock: StageStatus) -> StageStatus:
+    """Readiness of ``select run``: a results file for the current key."""
+    st = StageStatus(name="select")
+    root = wd.root / "results" / "select"
+    if not root.is_dir():
+        return st
+    found = sorted(root.glob("*/sets.json"))
+    if not found:
+        return st
+    st.detail = {"selections": len(found)}
+    st.state = StageState.READY
+    if dock.state is StageState.PARTIAL:
+        st.reason = "docking is incomplete, so the shortlist may change"
+    return st
+
+
+def _report_status(wd: Workdir, select: StageStatus) -> StageStatus:
+    st = StageStatus(name="report")
+    root = wd.root / "reports"
+    if not root.is_dir():
+        return st
+    found = sorted(root.glob("*/report.json"))
+    if not found:
+        return st
+    st.detail = {"reports": len(found), "latest": str(found[-1])}
+    st.state = StageState.READY
+    return st
+
+
 def collect(
     wd: Workdir,
     cfg: SpoliaConfig,
@@ -220,6 +346,12 @@ def collect(
     stages["library-prepare"] = _prepare_status(wd, cfg, stages["library-import"])
 
     stages["receptor-prepare"] = _receptor_status(wd, cfg)
+    stages["dock"] = _dock_status(
+        wd, cfg, stages["library-prepare"], stages["receptor-prepare"]
+    )
+    stages["subpockets"] = _subpockets_status(wd, cfg, stages["receptor-prepare"])
+    stages["select"] = _select_status(wd, cfg, stages["dock"])
+    stages["report"] = _report_status(wd, stages["select"])
 
     lock = read_lock(wd)
     provided = {

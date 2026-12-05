@@ -98,7 +98,12 @@ def prepare_one(task: Task) -> Prepared | Failure:
     """
     stage = "standardize"
     try:
-        std = standardize(task.smiles)
+        # The manifest SMILES is already the outcome of whatever
+        # standardization ``library import`` was asked for, so this parses it
+        # as given rather than re-deciding. Re-running the default pipeline
+        # here undid --no-neutralize: a charged molecule's id ended up
+        # pointing at a neutral molecule's PDBQT.
+        std = standardize(task.smiles, desalt=False, neutralize=False, normalize=False)
         if std is None:
             return Failure(task.fragment_id, task.smiles, stage, "could not be parsed")
         stage = "embed"

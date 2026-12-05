@@ -337,3 +337,64 @@ def test_effective_workers_never_exceeds_the_work(
     from spolia.chem.preparer import effective_workers
 
     assert effective_workers(jobs, n_tasks) == expected
+
+
+def test_prepare_keeps_the_protonation_the_import_chose(tmp_path: Path) -> None:
+    """``--no-neutralize`` is a statement about which species to dock.
+
+    ``prepare`` re-ran the default standardization, so the charged molecule's
+    fragment id ended up pointing at the neutral molecule's PDBQT -- the
+    opposite of what was asked for, with no error anywhere."""
+    from spolia.chem.preparer import Task, prepare_one
+    from spolia.chem.standardize import standardize
+
+    charged = "[NH3+]c1ccc(Cl)cc1"
+    kept = standardize(charged, desalt=False, neutralize=False, normalize=False)
+    assert kept is not None
+    assert "+" in kept.smiles, "the fixture must really be charged"
+    # What the old code did, for contrast: the default pipeline neutralizes.
+    assert "+" not in standardize(charged).smiles  # type: ignore[union-attr]
+
+    out = tmp_path / "lig.pdbqt"
+    result = prepare_one(
+        Task(
+            fragment_id=kept.inchikey,
+            smiles=kept.smiles,
+            ligand_key="blake2b:deadbeefdeadbeef",
+            out_path=str(out),
+            embed_params={},
+            pdbqt_params={},
+        )
+    )
+    assert getattr(result, "path", None) == str(out), result
+    text = out.read_text()
+    remark = next(
+        (ln for ln in text.splitlines() if "SMILES" in ln and "REMARK" in ln), ""
+    )
+    assert "+" in remark, f"the prepared ligand lost its charge: {remark!r}"
+
+
+def test_import_key_covers_what_changes_which_molecules_are_read(
+    tmp_path: Path,
+) -> None:
+    """A key over the file digest and the filters was not enough: the column
+    the SMILES are read from, and the sampling seed, change which molecules
+    end up in the manifest, so they have to change the key too."""
+    from spolia.chem.importer import key_for
+    from spolia.config.models import LibraryImportConfig
+
+    src = tmp_path / "two_columns.csv"
+    src.write_text("primary,alternate\nc1ccccc1,CCO\nc1ccncc1,CCN\n")
+
+    first = LibraryImportConfig(format="smiles-csv", smiles_column="primary")
+    second = LibraryImportConfig(format="smiles-csv", smiles_column="alternate")
+    assert key_for(first, [src])[0] != key_for(second, [src])[0]
+
+    by_id = LibraryImportConfig(format="smiles-csv", id_column="primary")
+    assert key_for(first, [src])[0] != key_for(by_id, [src])[0]
+
+    # The seed only decides anything when --sample is in play, and then it
+    # decides which molecules survive.
+    sampled = LibraryImportConfig(format="smiles-csv", sample=1)
+    assert key_for(sampled, [src], seed=1)[0] != key_for(sampled, [src], seed=2)[0]
+    assert key_for(first, [src], seed=1)[0] == key_for(first, [src], seed=2)[0]
