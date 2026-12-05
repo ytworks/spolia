@@ -12,13 +12,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install 3.12
-      - run: uv pip install --system -e ".[chem,vina,dev]"
+      - run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[chem,vina,dev]"
       - name: Every test, including real docking
-        run: pytest -p no:warnings
+        run: .venv/bin/pytest -p no:warnings
       - name: Full pipeline on the 40-fragment fixture
         run: |
           mkdir -p work && cd work
-          spolia run --config - --json <<'JSON' | tee run.json
+          ../.venv/bin/spolia run --config - --json <<'JSON' | tee run.json
           {
             "schema_version": "1",
             "library_import": {"input": ["../fixtures/library/fragments40.smi"]},

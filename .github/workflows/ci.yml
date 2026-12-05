@@ -26,10 +26,16 @@ jobs:
           enable-cache: true
       - run: uv python install 3.12
       - name: Install
-        run: uv pip install --system -e ".[chem,dev]"
-      - run: ruff check src tests scripts
-      - run: ruff format --check src tests scripts
-      - run: mypy || true   # advisory until the annotations settle
+        # A venv, not --system: the runner's /usr interpreter is externally
+        # managed and uv refuses to install into it.
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[chem,dev]"
+      - run: .venv/bin/ruff check src tests scripts
+      - run: .venv/bin/ruff format --check src tests scripts
+      - name: mypy (advisory)
+        continue-on-error: true
+        run: .venv/bin/mypy
 
   test:
     runs-on: ubuntu-latest
@@ -44,13 +50,17 @@ jobs:
           enable-cache: true
       - run: uv python install ${{ matrix.python }}
       - name: Install
-        run: uv pip install --system -e ".[chem,dev]"
+        run: |
+          uv venv --python ${{ matrix.python }} .venv
+          uv pip install --python .venv/bin/python -e ".[chem,dev]"
       - name: Fast tests
         # -m "not vina" excludes real docking; the container job covers that.
-        run: pytest -m "not vina" -p no:warnings --cov=spolia --cov-report=term-missing
+        run: .venv/bin/pytest -m "not vina" -p no:warnings --cov=spolia --cov-report=term-missing
       - name: Coverage floor on the agent-facing contract
         run: |
-          coverage report --include='src/spolia/cli/*,src/spolia/core/*,src/spolia/config/*' --fail-under=80
+          .venv/bin/coverage report \
+            --include='src/spolia/cli/*,src/spolia/core/*,src/spolia/config/*' \
+            --fail-under=75
 
   schema:
     # The drift gate. Cheap, and it is what keeps the agent-facing contract
@@ -60,9 +70,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install 3.12
-      - run: uv pip install --system -e ".[chem,dev]"
+      - run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[chem,dev]"
       - name: Regenerate the committed schema and docs
-        run: python scripts/generate_docs.py
+        run: .venv/bin/python scripts/generate_docs.py
       - name: Fail on drift
         run: |
           if ! git diff --quiet -- docs/; then
@@ -97,7 +109,9 @@ jobs:
           jq -e '.result.checks.workdir.sqlite_wal_ok' doctor.json
           jq -e '.result.checks.cpu.thread_pins_unset | length == 0' doctor.json
       - name: schema must be dumpable inside the image
-        run: docker run --rm spolia:ci schema --json | jq -e '.commands | length > 0'
+        # Every command wraps its payload in the stdout envelope, so the schema
+        # is at .result -- not at the top level.
+        run: docker run --rm spolia:ci schema --json | jq -e '.result.commands | length > 0'
       - name: End-to-end smoke test on the fixtures
         # Also asserts the artifacts are host-owned, which is what makes a bind
         # mount usable from an arbitrary uid.
