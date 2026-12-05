@@ -107,14 +107,10 @@ def _resolve_receptor(ctx: Ctx) -> dict[str, Any]:
 
 
 def _shard_filter(shard: str | None, keys: list[str]) -> list[str]:
-    """Stable hash partition, so shards never overlap and together cover all."""
-    if not shard:
-        return keys
-    index, _, count = shard.partition("/")
-    i, n = int(index), int(count)
-    from spolia.core.hashing import derive_seed
+    """The shard partition, as a list filter. One implementation, in plan.py."""
+    from spolia.docking.plan import in_shard
 
-    return [k for k in keys if derive_seed("shard.v1", k, bits=31) % n == i]
+    return [k for k in keys if in_shard(k, shard)]
 
 
 def run_body(ctx: Ctx) -> Envelope:
@@ -138,7 +134,9 @@ def run_body(ctx: Ctx) -> Envelope:
     center = tuple(box.get("center") or (0.0, 0.0, 0.0))
     size = tuple(box.get("size") or (0.0, 0.0, 0.0))
 
-    plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
+    plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk).limited(
+        shard=cfg.shard, max_fragments=cfg.max_fragments
+    )
     library = plan.library
     tool_versions = plan.tool_versions
     dock_params = plan.dock_params
@@ -159,12 +157,6 @@ def run_body(ctx: Ctx) -> Envelope:
             },
             hint=f"Run: spolia library prepare --library {library} --json",
         )
-
-    if cfg.shard:
-        keep = set(_shard_filter(cfg.shard, [dk for _, _, dk, _ in planned]))
-        planned = [p for p in planned if p[2] in keep]
-    if cfg.max_fragments:
-        planned = planned[: cfg.max_fragments]
 
     db_path = ctx.workdir.db
     with db.writer(db_path) as con:

@@ -132,12 +132,23 @@ class AssignmentIndex:
             )
         return out
 
-    def __len__(self) -> int:
+    @property
+    def count(self) -> int:
+        """How many assignments there are.
+
+        A property rather than ``__len__`` because the count is a Python int
+        of any size: C(888, 8) exceeds what ``len()`` can return, and reaching
+        for ``len()`` aborted an otherwise valid single-trial run with
+        OverflowError.
+        """
         return sum(free * lab for _, free, lab in self._blocks)
+
+    def __len__(self) -> int:
+        return self.count
 
     def __getitem__(self, index: int) -> LabelAssignment:
         if index < 0:
-            index += len(self)
+            index += self.count
         if index < 0:
             raise IndexError(index)
         for n_free, count_free, count_labelled in self._blocks:
@@ -161,7 +172,7 @@ class AssignmentIndex:
         raise IndexError(index)
 
     def __iter__(self) -> Any:
-        for i in range(len(self)):
+        for i in range(self.count):
             yield self[i]
 
     @property
@@ -202,6 +213,13 @@ class Space:
         return math.comb(n, self.set_size)
 
     @property
+    def assignment_count(self) -> int:
+        """Number of label assignments, of any magnitude."""
+        if isinstance(self.assignments, AssignmentIndex):
+            return self.assignments.count
+        return len(self.assignments)
+
+    @property
     def is_empty(self) -> bool:
         return self.size == 0
 
@@ -212,7 +230,7 @@ class Space:
             "exclusive_subpockets": self.exclusive,
             "n_subpockets": self.n_subpockets,
             "per_subpocket": self.per_subpocket,
-            "label_assignments": len(self.assignments) if self.exclusive else 0,
+            "label_assignments": self.assignment_count if self.exclusive else 0,
             "unlabelled_pool": self.unlabelled_pool,
             "pool_size": len(self.pool),
             "space_size": self.size,

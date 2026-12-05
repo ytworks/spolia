@@ -74,6 +74,37 @@ class DockPlan:
         """The subset that can actually be docked here."""
         return tuple(d for d in self.docks if d.prepared)
 
+    def limited(self, *, shard: str | None, max_fragments: int) -> DockPlan:
+        """The plan ``dock run`` would actually execute.
+
+        ``status`` has to apply the same limits, or it reports 29 of 30
+        outstanding for a run that is a complete no-op and keeps handing back
+        the same command.
+        """
+        docks = self.docks
+        if shard:
+            from spolia.core.hashing import derive_seed
+
+            index, _, count = shard.partition("/")
+            i, n = int(index), int(count)
+            docks = tuple(
+                d for d in docks if derive_seed("shard.v1", d.dock_key, bits=31) % n == i
+            )
+        if max_fragments:
+            docks = docks[:max_fragments]
+        if docks == self.docks:
+            return self
+        return DockPlan(
+            library=self.library,
+            docks=docks,
+            unprepared=tuple(
+                f for f in self.unprepared if f in {d.fragment_id for d in docks}
+            ),
+            manifest_rows=self.manifest_rows,
+            dock_params=self.dock_params,
+            tool_versions=self.tool_versions,
+        )
+
     def identity(self) -> str:
         """A digest of the planned dock set, for the selection cache key.
 
@@ -90,6 +121,16 @@ class DockPlan:
             self.dock_params,
             self.tool_versions,
         )
+
+
+def in_shard(dock_key: str, shard: str | None) -> bool:
+    """Stable hash partition, so shards never overlap and together cover all."""
+    if not shard:
+        return True
+    from spolia.core.hashing import derive_seed
+
+    index, _, count = shard.partition("/")
+    return derive_seed("shard.v1", dock_key, bits=31) % int(count) == int(index)
 
 
 def resolve_library(cfg: SpoliaConfig) -> str:

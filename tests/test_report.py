@@ -478,3 +478,110 @@ def test_the_suggested_report_command_describes_this_selection(
     assert bare.exit_code == 0, bare.stdout
     bare_report = js.loads(Path(bare.json["result"]["written"][0]).read_text())
     assert len(bare_report["sets"][0]["fragments"]) == 2
+
+
+def test_the_manifest_records_the_selection_actually_described(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    """Recording the *requested* key let a report built from a fallback claim
+    to describe the current selection, and ``status`` then called that wrong
+    report ready. The manifest records where the sets came from."""
+    import json as js
+
+    from tests.cli_harness import run
+
+    def select(set_size: int) -> str:
+        res = run(
+            "select",
+            "run",
+            "--set-size",
+            str(set_size),
+            "--per-subpocket",
+            "8",
+            "--json",
+        )
+        assert res.exit_code == 0, res.stdout
+        return str(res.json["cache"]["key"])
+
+    two = select(2)
+
+    # Change the configuration to a selection that has not been run (the
+    # fixture already selected at 3), then report: the only sets available are
+    # earlier ones, and the manifest must say which it used rather than
+    # claiming the current key.
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 4\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
+    )
+    res = run("report", "build", "--json")
+    assert res.exit_code == 0, res.stdout
+    manifest = js.loads(
+        (Path(res.json["result"]["out_dir"]) / "report.manifest.json").read_text()
+    )
+    from spolia.core.hashing import short
+
+    # The key of the sets actually read, in the same shortened form the
+    # directory and the suggested --select-key use.
+    assert manifest["select_key"] == short(two)
+    assert manifest["select_key"] == Path(manifest["sets_file"]).parent.name
+    assert res.json["result"]["select_key"] == manifest["select_key"]
+    assert any(
+        w["code"] == "REPORT_NOT_CURRENT_SELECTION" for w in res.json["warnings"]
+    ), res.json["warnings"]
+
+    # status must not accept that report for the 4-fragment configuration.
+    status = run("status", "--json")
+    assert status.json["result"]["stages"]["report"]["state"] != "ready"
+
+    # The short key the select stage suggests is the form the manifest uses,
+    # so a report built as suggested is accepted.
+    (workdir / "spolia.toml").write_text(
+        '[select]\nset_size = 2\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
+    )
+    assert run("report", "build", "--json").exit_code == 0
+    assert run("status", "--json").json["result"]["stages"]["report"]["state"] == "ready"
+
+
+def test_an_older_selection_without_a_library_field_keeps_the_right_name(
+    workdir: Path, fixtures: Path, selected: dict[str, str]
+) -> None:
+    """A workdir carried over from before the library name was recorded has no
+    such field in sets.json. Falling back to the import section's name
+    reported `default` for a selection over another library -- and looked the
+    SMILES up in the wrong manifest. The fallback is the library this
+    configuration docks, which is the one that selection was about."""
+    import json as js
+
+    from tests.cli_harness import run
+
+    # Make the stored selection look like one written by an older spolia.
+    sets_file = next((workdir / "results" / "select").glob("*/sets.json"))
+    payload = js.loads(sets_file.read_text())
+    recorded = payload.pop("library", None)
+    assert recorded is not None, "the current writer must record it"
+    sets_file.write_text(js.dumps(payload))
+
+    # Import the same molecules under another library name and dock nothing
+    # new: select is a cache hit on the old file.
+    run(
+        "library",
+        "import",
+        "--input",
+        str(fixtures / "library" / "fragments40.smi"),
+        "--name",
+        "chosen_library",
+        "--json",
+    )
+    (workdir / "spolia.toml").write_text(
+        '[dock]\nlibrary = "chosen_library"\n\n[report]\nformat = ["json"]\n'
+    )
+    res = run(
+        "report",
+        "build",
+        "--format",
+        "json",
+        "--select-key",
+        sets_file.parent.name,
+        "--json",
+    )
+    assert res.exit_code == 0, res.stdout
+    assert res.json["result"]["library"] == "chosen_library", res.json["result"]

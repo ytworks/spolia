@@ -410,3 +410,29 @@ def test_import_key_covers_what_changes_which_molecules_are_read(
     sampled = LibraryImportConfig(format="smiles-csv", sample=1)
     assert key_for(sampled, [src], seed=1)[0] != key_for(sampled, [src], seed=2)[0]
     assert key_for(first, [src], seed=1)[0] == key_for(first, [src], seed=2)[0]
+
+
+def test_sample_does_not_depend_on_the_order_the_inputs_were_listed(
+    tmp_path: Path,
+) -> None:
+    """``random.sample`` walks the sequence it is given, so listing A then B
+    and B then A picked different molecules under the same cache key -- the
+    second run then reused the first one's manifest."""
+    from spolia.chem.importer import run_import
+    from spolia.config.models import LibraryImportConfig
+
+    # Two molecules the default Ro3 filters keep, so the test is about the
+    # sampling order and nothing else.
+    a = tmp_path / "a.smi"
+    a.write_text("c1ccc2[nH]ccc2c1 FRG-001" + "\n")
+    b = tmp_path / "b.smi"
+    b.write_text("Cc1ccc(N)cc1 FRG-002" + "\n")
+
+    def kept(order: list[Path]) -> list[str]:
+        cfg = LibraryImportConfig(format="smi", input=[str(p) for p in order], sample=1)
+        return sorted(e.fragment_id for e in run_import(cfg, seed=42).kept)
+
+    assert kept([a, b]) == kept([b, a]), (
+        "the sampled molecule must depend on the inputs and the seed, "
+        "not on the order the files were listed"
+    )

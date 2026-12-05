@@ -915,3 +915,61 @@ def test_space_size_is_exact_for_a_lazily_addressed_space() -> None:
             assert space.size == len(points), (set_size, per)
             decoded = {decode(space, p) for p in points}
             assert all(len(set(c)) == set_size for c in decoded)
+
+
+def test_a_space_too_large_for_len_still_runs_one_trial() -> None:
+    """``C(888, 8)`` exceeds what ``len()`` can return, so reaching for it
+    aborted an otherwise valid single-trial run with OverflowError. The count
+    is a Python int of any size."""
+    from spolia.select.search import run_search
+    from spolia.select.space import AssignmentIndex, Space, choose_sampler
+
+    poses = _labelled([0, 1, 2, 3, 4, 5, 6, 7] + [-1] * 8, [-6.0] * 16)
+    index = AssignmentIndex(
+        labels=tuple(range(8)),
+        buckets=tuple((i,) for i in range(8)),
+        pool=tuple(range(8, 16)),
+        set_size=8,
+    )
+    # Stand in for the reviewer's 880-pose pool without building the poses.
+    huge = AssignmentIndex(
+        labels=index.labels,
+        buckets=index.buckets,
+        pool=tuple(range(8, 896)),
+        set_size=8,
+    )
+    assert huge.count > 2**63
+    with pytest.raises(OverflowError):
+        len(huge)
+
+    space = Space(
+        set_size=8,
+        assignments=index,
+        exclusive=True,
+        n_subpockets=8,
+        per_subpocket=1,
+        unlabelled_pool=8,
+    )
+    assert space.assignment_count == index.count
+    sampler, _ = choose_sampler(space, requested="tpe")
+    result = run_search(
+        _scorer(poses, set_size=8, n_sub=8),
+        space,
+        sampler=sampler,
+        seed=42,
+        trials=1,
+        top_k=1,
+    )
+    assert result.trials == 1
+
+    # And the description reports the count rather than failing on it.
+    big = Space(
+        set_size=8,
+        assignments=huge,
+        exclusive=True,
+        n_subpockets=8,
+        per_subpocket=1,
+        unlabelled_pool=888,
+    )
+    assert big.describe()["label_assignments"] == huge.count
+    assert choose_sampler(big, requested="auto")[0] == "tpe"

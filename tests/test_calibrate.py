@@ -316,3 +316,41 @@ def test_calibrate_refuses_parameters_its_objective_cannot_see(
     assert "overlap_penalty" in err["message"]
     assert "le_blend" in err["hint"]
     assert "le_blend" in err["details"]["measurable"]
+
+
+def test_calibrate_honours_the_whole_command_timeout(
+    workdir: Path, calibratable: Path
+) -> None:
+    """`calibrate run --trials 12 --timeout 0.001` completed all 12 trials and
+    exited 0: this long-running command never saw the deadline."""
+    from tests.cli_harness import run
+
+    from spolia.core.exitcodes import Exit
+
+    res = run(
+        "calibrate",
+        "run",
+        "--benchmark",
+        str(calibratable),
+        "--trials",
+        "12",
+        "--timeout",
+        "0.001",
+        "--json",
+    )
+    assert res.exit_code == int(Exit.TIMEOUT), res.stdout
+    assert res.json["error"]["code"] == "COMMAND_TIMEOUT"
+
+    # Unlimited still works.
+    ok = run(
+        "calibrate",
+        "run",
+        "--benchmark",
+        str(calibratable),
+        "--trials",
+        "2",
+        "--timeout",
+        "0",
+        "--json",
+    )
+    assert ok.exit_code == 0, ok.stdout

@@ -102,6 +102,23 @@ def _load_pose_geometry(
         con.close()
 
 
+#: Report file name -> the format that produced it.
+_FORMAT_BY_NAME = {
+    "report.json": "json",
+    "report.md": "md",
+    "report.csv": "csv",
+    "report.html": "html",
+    "best_set.sdf": "sdf",
+    "complex.pdb": "pdb-complex",
+}
+
+
+def _format_of(path: str) -> str | None:
+    from pathlib import Path as _Path
+
+    return _FORMAT_BY_NAME.get(_Path(path).name)
+
+
 def _current_select_key(ctx: Ctx) -> str | None:
     """The selection key the current configuration implies, if it is knowable.
 
@@ -155,6 +172,7 @@ def build_body(
     from spolia import __version__
     from spolia.cli.select_cmd import _latest_sets
     from spolia.core.errors import StageNotReady
+    from spolia.docking.plan import resolve_library
     from spolia.report import builders
 
     cfg = ctx.config.report
@@ -166,9 +184,12 @@ def build_body(
     # would produce rather than whichever sets.json is newest: after
     # selecting at one set size and then another, following the suggested
     # report command described the earlier selection.
-    sets_path = _latest_sets(ctx, select_key or _current_select_key(ctx))
+    current_key = _current_select_key(ctx)
+    sets_path = _latest_sets(ctx, select_key or current_key)
+    fell_back = False
     if sets_path is None and select_key is None:
         sets_path = _latest_sets(ctx, None)
+        fell_back = sets_path is not None
     if sets_path is None:
         raise StageNotReady(
             "No selection results found in this workdir.",
@@ -184,8 +205,11 @@ def build_body(
         )
 
     # The library the selection was about, not whatever the config's import
-    # section happens to name now.
-    library = payload.get("library") or ctx.config.library_import.name
+    # section happens to name now. A selection written before the name was
+    # recorded has no such field, so fall back to the library this
+    # configuration docks -- which is the one that selection was about --
+    # rather than to the import section's name.
+    library = payload.get("library") or resolve_library(ctx.config)
     smiles = _smiles_by_fragment(ctx, library)
     for entry in payload["sets"]:
         for frag in entry.get("fragments", []):
@@ -285,31 +309,68 @@ def build_body(
                     "Run: spolia receptor prepare ... --json",
                 )
 
+    if not written:
+        from spolia.core.errors import NoMatchingPoses
+
+        pose_formats = sorted({"sdf", "pdb-complex"} & set(chosen_formats))
+        raise NoMatchingPoses(
+            "Every requested report format was skipped, so nothing was written.",
+            details={
+                "formats_requested": chosen_formats,
+                "include_poses": include_poses,
+                "warnings": [w.code for w in env.warnings],
+            },
+            hint=(
+                "The pose formats need --include-poses: re-run with "
+                "spolia report build --include-poses --json"
+                if pose_formats and not include_poses
+                else "Ask for a format that can be produced, e.g. "
+                "spolia report build --format json --json"
+            ),
+        )
+
     for path_str in written:
         role = Path(path_str).suffix.lstrip(".")
         env.add_artifact(f"report_{role}", path_str, bytes=Path(path_str).stat().st_size)
     env.counts = Counts(total=len(chosen_formats), done=len(written))
-    # Record which selection and which formats this report covers, so
-    # ``status`` can tell a current report from a stale or partial one
-    # instead of treating any report at all as "ready".
+    # Record which selection this report actually describes, and which
+    # formats actually landed, so ``status`` can tell a current report from a
+    # stale or partial one. The key is the directory the sets came from, in
+    # the same shortened form everywhere: recording the *requested* key let a
+    # report built from a fallback claim to describe the current selection,
+    # and recording a full key while `select run` suggests a short one made a
+    # correctly built report read as stale.
+    described = sets_path.parent.name
     manifest = {
-        "select_key": select_key or _current_select_key(ctx),
+        "select_key": described,
         "sets_file": str(sets_path),
-        "formats": chosen_formats,
+        # What was written, not what was asked for: --no-include-poses drops
+        # the pose formats, and a manifest claiming them read as ready.
+        "formats": sorted({_format_of(path) for path in written} - {None}),
         "written": written,
         "run_id": ctx.run_id,
     }
+    target.mkdir(parents=True, exist_ok=True)
     (target / "report.manifest.json").write_text(
         json.dumps(manifest, separators=(",", ":"), sort_keys=True) + "\n"
     )
     env.result = {
         "out_dir": str(target),
         "written": written,
-        "formats": chosen_formats,
-        "select_key": manifest["select_key"],
+        "formats": manifest["formats"],
+        "formats_requested": chosen_formats,
+        "select_key": described,
+        "library": library,
         "sets_reported": min(limit, len(payload["sets"])),
         "caveats": list(builders.CAVEATS),
     }
+    if fell_back and current_key is not None:
+        env.warn(
+            "REPORT_NOT_CURRENT_SELECTION",
+            "This report describes an earlier selection; the current "
+            "configuration's selection has not been run.",
+            "Run: spolia select run --json, then: spolia report build --json",
+        )
     # Replay the selection's warnings so a reader of the report sees them too.
     for w in payload.get("warnings", []):
         env.warn(

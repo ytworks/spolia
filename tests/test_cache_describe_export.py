@@ -500,3 +500,27 @@ def test_status_answers_about_the_current_configuration(
     report = partial.json["result"]["stages"]["report"]
     assert report["state"] == "partial", report
     assert "md" in report["reason"]
+
+
+def test_status_counts_only_the_docks_this_run_would_execute(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """``--max-fragments`` and ``--shard`` bound what ``dock run`` executes, so
+    ``status`` has to bound the same population: it reported 29 of 30
+    outstanding for a run that was a complete no-op, and kept handing back the
+    same command."""
+    (workdir / "spolia.toml").write_text(
+        "[select]\nset_size = 3\nper_subpocket = 8\n\n"
+        "[dock]\nmax_fragments = 1\n\n"
+        '[report]\nformat = ["json"]\n'
+    )
+    status = run("status", "--json")
+    dock = status.json["result"]["stages"]["dock"]
+    assert dock["expected"] == 1, dock
+    assert dock["state"] == "ready", dock
+
+    dry = run("dock", "run", "--dry-run", "--json")
+    assert dry.exit_code == 0, dry.stdout
+    plan = dry.json["result"]["plan"][0]
+    assert plan["items"] == 0, plan
+    assert plan["cached"] == 1, plan

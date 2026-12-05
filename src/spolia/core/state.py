@@ -247,7 +247,9 @@ def _dock_status(
 
     rk, bk = str(meta.get("receptor_key")), str(meta.get("box_key"))
     try:
-        plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk)
+        plan = plan_docks(cfg, wd, receptor_key=rk, box_key=bk).limited(
+            shard=cfg.dock.shard, max_fragments=cfg.dock.max_fragments
+        )
     except Exception:
         # status must never fail: an unreadable manifest is the library
         # stage's problem to report, not this one's.
@@ -396,7 +398,11 @@ def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> Stage
             manifest = json.loads(path.read_text())
         except (OSError, ValueError):
             continue
-        if select.key is not None and manifest.get("select_key") != select.key:
+        # Compare the shortened form on both sides: the directory name and
+        # the --select-key the select stage suggests are both short.
+        from spolia.core.hashing import short
+
+        if select.key is not None and manifest.get("select_key") != short(select.key):
             continue
         covered = set(manifest.get("formats") or ())
         if not wanted_formats <= covered:

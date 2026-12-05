@@ -87,7 +87,9 @@ def _publish(prefix: Path) -> MapSet | None:
     if not files:
         return None
     marker = _marker(prefix)
-    tmp = marker.with_suffix(".json.tmp")
+    # Per process: two rebuilds publishing the same prefix shared this name,
+    # and one replaced the file the other was about to move.
+    tmp = marker.with_suffix(f".json.tmp.{os.getpid()}")
     tmp.write_text(json.dumps({"files": files}, separators=(",", ":")))
     tmp.replace(marker)
     return existing(prefix)

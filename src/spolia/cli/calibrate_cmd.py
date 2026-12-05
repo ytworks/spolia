@@ -206,12 +206,17 @@ def run_body(
         }
 
     baseline_params = _current_params(ctx, tuning)
+    # Before any work: a deadline that has already passed must not buy a
+    # baseline evaluation first.
+    ctx.check_deadline(done=0, total=trials)
     baseline_value, baseline_detail = evaluate(baseline_params)
 
     history: list[dict[str, Any]] = []
     optuna.logging.set_verbosity(optuna.logging.WARNING)
 
     def objective(trial: Any) -> float:
+        # Between trials, where the study holds everything measured so far.
+        ctx.check_deadline(done=trial.number, total=trials)
         params = cal.suggest_params(trial, tuning)
         value, detail = evaluate(params)
         trial.set_user_attr("recovery", detail["recovery"])

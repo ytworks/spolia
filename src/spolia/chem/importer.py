@@ -226,8 +226,13 @@ def run_import(
             )
 
     if cfg.sample and len(kept) > cfg.sample:
+        # Sample from a canonical order, not from the order the files happened
+        # to be read in: random.sample walks the sequence it is given, so
+        # listing A then B and B then A picked different molecules under the
+        # same key.
         rng = random.Random(seed)
-        kept = sorted(rng.sample(kept, cfg.sample), key=lambda e: e.fragment_id)
+        pool = sorted(kept, key=lambda e: e.fragment_id)
+        kept = sorted(rng.sample(pool, cfg.sample), key=lambda e: e.fragment_id)
 
     counts = {
         "read": read_count,

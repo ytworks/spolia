@@ -101,7 +101,7 @@ def _suggest(trial: Any, space: Space) -> dict[str, int]:
     params: dict[str, int] = {}
     if space.exclusive:
         params["assignment"] = trial.suggest_int(
-            "assignment", 0, max(0, len(space.assignments) - 1)
+            "assignment", 0, max(0, space.assignment_count - 1)
         )
         assignment = space.assignments[params["assignment"]]
         for slot, bucket in enumerate(assignment.buckets):
