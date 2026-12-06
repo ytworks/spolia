@@ -64,8 +64,8 @@ def body(ctx: Ctx) -> Envelope:
         return env
 
     poses = []
-    if cfg.subpockets == "poses" and ctx.workdir.db.is_file():
-        con = db.connect(ctx.workdir.db, read_only=True)
+    con = db.reader(ctx.workdir.db) if cfg.subpockets == "poses" else None
+    if con is not None:
         try:
             poses = pipeline.load_poses(con, receptor_key=rk, box_key=bk)
         finally:

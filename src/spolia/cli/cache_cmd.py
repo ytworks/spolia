@@ -86,8 +86,8 @@ def stats_body(ctx: Ctx) -> Envelope:
     survey = _survey(ctx)
     counts: dict[str, Any] = {}
     path = ctx.workdir.db
-    if path.is_file():
-        con = db.connect(path, read_only=True)
+    con = db.reader(path)
+    if con is not None:
         try:
             for table in ("docks", "poses", "runs"):
                 counts[table] = int(
@@ -269,15 +269,13 @@ def migrate_body(ctx: Ctx) -> Envelope:
         return env
 
     db_version: int | None = None
-    if ctx.workdir.db.is_file():
-        # Under --dry-run this must only look: a writable connection applies
-        # the schema and checkpoints on close, which is a change to the
-        # workdir. The version check itself is a read either way.
-        con = (
-            db.connect(ctx.workdir.db, read_only=True)
-            if ctx.dry_run
-            else db.connect(ctx.workdir.db)
-        )
+    if db.is_initialized(ctx.workdir.db):
+        # Reading, under --dry-run and otherwise: a writable connection
+        # applies the schema and checkpoints on close, which is a change to
+        # the workdir. Either way the read refuses a database written by a
+        # newer spolia, so the preview and the real run agree.
+        con = db.reader(ctx.workdir.db) if ctx.dry_run else db.connect(ctx.workdir.db)
+        assert con is not None  # is_initialized said so
         try:
             row = con.execute(
                 "SELECT value FROM meta WHERE key='schema_version'"
@@ -286,9 +284,25 @@ def migrate_body(ctx: Ctx) -> Envelope:
             actions.append(f"database schema verified at version {db_version}")
         finally:
             con.close()
+    elif ctx.workdir.db.exists():
+        # A file that is not a database yet -- what an interrupted first write
+        # leaves behind. The real run initializes it; the preview says so and
+        # leaves the file exactly as it found it.
+        if ctx.dry_run:
+            actions.append(
+                f"database schema would be initialized at version {db.SCHEMA_VERSION}"
+            )
+        else:
+            db.connect(ctx.workdir.db).close()
+            db_version = db.SCHEMA_VERSION
+            actions.append(f"database schema initialized at version {db_version}")
 
     if found != WORKDIR_FORMAT_VERSION:
-        ctx.workdir.version_file.write_text(WORKDIR_FORMAT_VERSION + "\n")
+        # Under --dry-run the migration is described, not performed: writing
+        # the new version here made the *next*, real run believe the workdir
+        # had already been migrated.
+        if not ctx.dry_run:
+            ctx.workdir.version_file.write_text(WORKDIR_FORMAT_VERSION + "\n")
         actions.append(f"workdir format {found} -> {WORKDIR_FORMAT_VERSION}")
     else:
         env.status = Status.NOOP

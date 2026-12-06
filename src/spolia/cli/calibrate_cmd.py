@@ -141,7 +141,12 @@ def run_body(
         level=0,
     )
 
-    con = db.connect(db_path, read_only=True)
+    con = db.reader(db_path)
+    if con is None:
+        raise PosesNotCached(
+            f"No pose database in {ctx.workdir.root}.",
+            details={"expected": str(db_path)},
+        )
     try:
         all_poses = pipeline.load_poses(con, receptor_key=rk, box_key=bk)
     finally:

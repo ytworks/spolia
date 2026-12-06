@@ -9461,6 +9461,13 @@
       "retryable": false
     },
     {
+      "code": "WORKDIR_DATABASE_CORRUPT",
+      "exit_code": 13,
+      "exit_name": "SCHEMA_MISMATCH",
+      "hint_template": "The file at details.path is not a readable SQLite database. Move it aside and re-run the stage to rebuild it -- the poses are recomputable -- or point --workdir at another directory. Inspect first with: spolia status --json",
+      "retryable": false
+    },
+    {
       "code": "WORKDIR_LOCKED",
       "exit_code": 12,
       "exit_name": "LOCKED",

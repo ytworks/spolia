@@ -108,7 +108,12 @@ def dock_export_body(
         sql += " LIMIT ?"
         args.append(top_k)
 
-    con = db.connect(ctx.workdir.db, read_only=True)
+    con = db.reader(ctx.workdir.db)
+    if con is None:
+        raise PosesNotCached(
+            f"No pose database in {ctx.workdir.root}.",
+            details={"expected": str(ctx.workdir.db)},
+        )
     try:
         rows = con.execute(sql, args).fetchall()
     finally:

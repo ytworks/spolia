@@ -101,8 +101,8 @@ def _fragment(ctx: Ctx, identifier: str) -> dict[str, Any]:
         },
         "docks": [],
     }
-    if ctx.workdir.db.is_file():
-        con = db.connect(ctx.workdir.db, read_only=True)
+    con = db.reader(ctx.workdir.db)
+    if con is not None:
         try:
             out["docks"] = [
                 {
@@ -160,9 +160,10 @@ def _receptor(ctx: Ctx, identifier: str) -> dict[str, Any]:
 def _dock(ctx: Ctx, identifier: str) -> dict[str, Any]:
     from spolia.core import db
 
-    if not ctx.workdir.db.is_file():
+    con = db.reader(ctx.workdir.db)
+    if con is None:
         _not_found(ctx, "dock", identifier, "Run: spolia dock run --json")
-    con = db.connect(ctx.workdir.db, read_only=True)
+    assert con is not None  # _not_found raises
     try:
         row = con.execute(
             "SELECT * FROM docks WHERE dock_key=? OR fragment_id=? LIMIT 1",
@@ -236,9 +237,10 @@ def _set(ctx: Ctx, identifier: str) -> dict[str, Any]:
 def _run(ctx: Ctx, identifier: str) -> dict[str, Any]:
     from spolia.core import db
 
-    if not ctx.workdir.db.is_file():
+    con = db.reader(ctx.workdir.db)
+    if con is None:
         _not_found(ctx, "run", identifier, "Run: spolia dock run --json")
-    con = db.connect(ctx.workdir.db, read_only=True)
+    assert con is not None  # _not_found raises
     try:
         row = db.get_run(con, identifier)
         if row is None:

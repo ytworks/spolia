@@ -358,6 +358,17 @@ class WorkdirVersionMismatch(SpoliaError):
     hint_template = "Run: spolia cache migrate --json"
 
 
+class WorkdirDatabaseCorrupt(SpoliaError):
+    code = "WORKDIR_DATABASE_CORRUPT"
+    exit_code = Exit.SCHEMA_MISMATCH
+    hint_template = (
+        "The file at details.path is not a readable SQLite database. Move it "
+        "aside and re-run the stage to rebuild it -- the poses are "
+        "recomputable -- or point --workdir at another directory. Inspect "
+        "first with: spolia status --json"
+    )
+
+
 class DestructiveConfirmationRequired(SpoliaError):
     code = "DESTRUCTIVE_CONFIRMATION_REQUIRED"
     exit_code = Exit.USAGE

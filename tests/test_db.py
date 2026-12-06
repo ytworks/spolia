@@ -250,3 +250,124 @@ def test_a_large_dock_scope_does_not_bind_one_variable_per_key(tmp_path: Path) -
             db.count_docks(con, receptor_key="r", box_key="b", dock_keys={"k-absent"})
             == 0
         )
+
+
+def test_a_file_is_not_a_database(tmp_path: Path) -> None:
+    """ "The file exists" and "the store is usable" are different questions.
+
+    A zero-byte spolia.sqlite is what an interrupted first write leaves
+    behind; answering the first question and acting on the second turned
+    every read into "no such table: docks", reported as an INTERNAL bug
+    rather than as an empty cache."""
+    from spolia.core import db
+
+    path = tmp_path / "db" / "spolia.sqlite"
+    path.parent.mkdir(parents=True)
+
+    assert not db.is_initialized(path)
+    assert db.reader(path) is None
+
+    path.write_bytes(b"")
+    assert not db.is_initialized(path), "a zero-byte file is not a database"
+    assert db.reader(path) is None
+
+    path.write_bytes(b"this is not sqlite at all")
+    assert not db.is_initialized(path)
+    assert db.reader(path) is None
+
+    # And writing to it is the caller's directory to fix, not an internal bug.
+    import pytest
+
+    from spolia.core.errors import WorkdirDatabaseCorrupt
+
+    with pytest.raises(WorkdirDatabaseCorrupt) as caught, db.writer(path):
+        pass
+    assert str(path) in caught.value.details["path"]
+    assert "Move it aside" in caught.value.hint
+
+    path.unlink()
+    with db.writer(path) as con:
+        db.upsert_dock(
+            con,
+            db.DockRow(
+                dock_key="k",
+                fragment_id="F",
+                ligand_key="l",
+                receptor_key="r",
+                box_key="b",
+                status="ok",
+            ),
+        )
+    assert db.is_initialized(path)
+    con = db.reader(path)
+    assert con is not None
+    try:
+        assert db.count_docks(con, receptor_key="r", box_key="b") == 1
+    finally:
+        con.close()
+
+
+def test_a_reserved_character_in_the_path_opens_the_right_database(
+    tmp_path: Path,
+) -> None:
+    """``#`` and ``?`` are URI delimiters.
+
+    Pasting the path after ``file:`` made SQLite open a different, empty
+    database -- outside the workdir, which it also created -- so every query
+    failed with "no such table"."""
+    from spolia.core import db
+
+    for name in ("job#1", "job?1", "job#1?x", "job with spaces", "jobé"):
+        root = tmp_path / name
+        path = root / "db" / "spolia.sqlite"
+        path.parent.mkdir(parents=True)
+        with db.writer(path) as con:
+            db.upsert_dock(
+                con,
+                db.DockRow(
+                    dock_key="k",
+                    fragment_id="F",
+                    ligand_key="l",
+                    receptor_key="r",
+                    box_key="b",
+                    status="ok",
+                ),
+            )
+        before = sorted(p.name for p in tmp_path.iterdir())
+        con = db.reader(path)
+        assert con is not None, name
+        try:
+            assert db.count_docks(con, receptor_key="r", box_key="b") == 1, name
+        finally:
+            con.close()
+        assert sorted(p.name for p in tmp_path.iterdir()) == before, (
+            f"reading {name!r} created something beside the workdir"
+        )
+
+
+def test_a_newer_schema_is_refused_by_both_doors(tmp_path: Path) -> None:
+    """A preview that says "verified" for a database the real run rejects with
+    exit 13 is worse than no preview. The version check belongs to the store,
+    not to the writable path."""
+    import sqlite3
+
+    import pytest
+
+    from spolia.core import db
+    from spolia.core.errors import WorkdirVersionMismatch
+
+    path = tmp_path / "db" / "spolia.sqlite"
+    path.parent.mkdir(parents=True)
+    with db.writer(path) as con:
+        pass
+    con = sqlite3.connect(path)
+    try:
+        con.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
+        con.commit()
+    finally:
+        con.close()
+
+    with pytest.raises(WorkdirVersionMismatch):
+        db.reader(path)
+    with pytest.raises(WorkdirVersionMismatch):
+        db.connect(path)

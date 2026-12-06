@@ -266,6 +266,17 @@ class _Facts:
         return sum(1 for state in self.dock_states.values() if state.satisfied)
 
 
+def _unusable_workdir_errors() -> tuple[type[BaseException], ...]:
+    from spolia.core.errors import WorkdirDatabaseCorrupt, WorkdirVersionMismatch
+
+    return (WorkdirVersionMismatch, WorkdirDatabaseCorrupt)
+
+
+#: Errors that mean "this workdir cannot be used", as opposed to "this stage
+#: has nothing yet". status swallows the second kind and surfaces the first.
+_UNUSABLE_WORKDIR = _unusable_workdir_errors()
+
+
 def gather(wd: Workdir, cfg: SpoliaConfig) -> _Facts:
     """Read the workdir once, through the commands' own helpers."""
     facts = _Facts()
@@ -287,14 +298,21 @@ def gather(wd: Workdir, cfg: SpoliaConfig) -> _Facts:
         shard=cfg.dock.shard, max_fragments=cfg.dock.max_fragments
     )
 
-    if not wd.db.is_file():
+    if not db.is_initialized(wd.db):
         return facts
 
     from spolia.select.keys import select_key_for, shortlist_identity
 
     try:
-        con = db.connect(wd.db, read_only=True)
+        con = db.reader(wd.db)
+    except _UNUSABLE_WORKDIR:
+        # A database this spolia cannot read is not a state to describe: every
+        # other command refuses it, and reporting "dock is missing" sent the
+        # caller to a command that then exited 13.
+        raise
     except Exception:
+        return facts
+    if con is None:
         return facts
     try:
         states = db.dock_pose_counts(

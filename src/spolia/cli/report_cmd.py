@@ -59,10 +59,9 @@ def _load_pose_geometry(
 
     from spolia.core import db
 
-    path = ctx.workdir.db
-    if not path.is_file():
+    con = db.reader(ctx.workdir.db)
+    if con is None:
         return []
-    con = db.connect(path, read_only=True)
     try:
         out: list[dict[str, Any]] = []
         for frag in fragments:
@@ -112,14 +111,16 @@ def _current_select_key(ctx: Ctx) -> str | None:
     from spolia.core import db
     from spolia.select.keys import select_key_for, shortlist_identity
 
-    if not ctx.workdir.db.is_file():
+    if not db.is_initialized(ctx.workdir.db):
         return None
     try:
         from spolia.cli.dock_cmd import _resolve_receptor
         from spolia.cli.select_cmd import _subpockets_identity
 
         receptor = _resolve_receptor(ctx)
-        con = db.connect(ctx.workdir.db, read_only=True)
+        con = db.reader(ctx.workdir.db)
+        if con is None:
+            return None
         try:
             identity = shortlist_identity(
                 ctx.config,

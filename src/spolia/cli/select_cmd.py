@@ -91,7 +91,12 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
     #
     # The shortlist key stands in for the pose set: adding fragments
     # invalidates selection, re-running over the same poses does not.
-    con = db.connect(db_path, read_only=True)
+    con = db.reader(db_path)
+    if con is None:
+        raise PosesNotCached(
+            f"No pose database in {ctx.workdir.root}.",
+            details={"expected": str(db_path)},
+        )
     try:
         identity = shortlist_identity(
             ctx.config, ctx.workdir, receptor_key=rk, box_key=bk, con=con
@@ -162,7 +167,12 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
         f"selecting {cfg.set_size}-fragment sets from {n_poses} cached pose(s)",
         level=0,
     )
-    con = db.connect(db_path, read_only=True)
+    con = db.reader(db_path)
+    if con is None:
+        raise PosesNotCached(
+            f"No pose database in {ctx.workdir.root}.",
+            details={"expected": str(db_path)},
+        )
     try:
         outcome = pipeline.run(
             ctx.config,

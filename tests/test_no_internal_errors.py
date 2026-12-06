@@ -261,3 +261,35 @@ def test_a_config_that_would_configure_nothing_is_an_error(
     ):
         config.write_text(json.dumps({"schema_version": "1", **tree}))
         assert run("status", "--config", str(config), "--json").exit_code == 0, tree
+
+
+def test_a_workdir_path_with_reserved_characters_works_end_to_end(
+    tmp_path: Path, fixtures: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``#`` and ``?`` are URI delimiters, so a workdir named with them made
+    SQLite open a different, empty database -- and create a stray file beside
+    the workdir. Every read then failed with "no such table"."""
+    import shutil
+
+    from tests.cli_harness import rekey_pose_cache
+
+    cache = fixtures / "cache" / "poses.sqlite"
+    if not cache.is_file():
+        pytest.skip("recorded pose cache fixture is absent")
+
+    for name in ("job#1", "job?1", "job#1?x"):
+        work = tmp_path / name
+        (work / "db").mkdir(parents=True)
+        shutil.copy2(cache, work / "db" / "spolia.sqlite")
+        monkeypatch.chdir(work)
+        _prepare(work, fixtures)
+        rekey_pose_cache(work)
+
+        before = sorted(p.name for p in tmp_path.iterdir())
+        res = run("dock", "run", "--dry-run", "--json")
+        assert res.exit_code == 0, (name, res.stdout)
+        assert res.json["result"]["plan"][0]["cached"] > 0, (name, res.stdout)
+        assert run("status", "--json").exit_code == 0, name
+        assert sorted(p.name for p in tmp_path.iterdir()) == before, (
+            f"working in {name!r} created something beside the workdir"
+        )

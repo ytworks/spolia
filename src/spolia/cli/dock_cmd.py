@@ -552,7 +552,10 @@ def status_body(ctx: Ctx) -> Envelope:
             "Run: spolia dock run --json",
         )
         return env
-    con = db.connect(path, read_only=True)
+    con = db.reader(path)
+    if con is None:
+        env.result = {"runs": [], "note": "No pose database yet."}
+        return env
     try:
         row = db.latest_run(con, command="dock run")
         runs = [
@@ -599,15 +602,17 @@ def ls_body(
     env = ctx.envelope()
     receptor = _resolve_receptor(ctx)
     rk, bk = str(receptor["receptor_key"]), str(receptor["box_key"])
-    path = ctx.workdir.db
-    if not path.is_file():
-        from spolia.core.errors import PosesNotCached
+    from spolia.core.errors import PosesNotCached
 
+    path = ctx.workdir.db
+    # One question, asked once: a file that exists but holds no tables is
+    # not a database, and the answer must not depend on which check ran.
+    con = db.reader(path)
+    if con is None:
         raise PosesNotCached(
             f"No pose database in {ctx.workdir.root}.",
             details={"expected": str(path)},
         )
-    con = db.connect(path, read_only=True)
     try:
         wanted = {"failed": None}.get(status, status)
         rows = db.list_docks(

@@ -381,9 +381,20 @@ def _env_name_for(dotted: str) -> str:
 
 
 def _jsonable(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, int, float, str, list, dict)):
+    """A JSON-representable copy of ``value``, recursively.
+
+    TOML has dates and times, so a rejected section can hold values JSON does
+    not know. Converting only the top level let one of them reach
+    ``json.dumps`` inside the envelope, where it raised -- so the config error
+    could not be reported at all.
+    """
+    if isinstance(value, bool) or value is None or isinstance(value, int | float | str):
         return value
-    return repr(value)
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [_jsonable(v) for v in value]
+    return str(value)
 
 
 def find_config_file(workdir: Path, explicit: str | None) -> Path | None:

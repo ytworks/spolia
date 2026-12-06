@@ -50,9 +50,20 @@ def utcnow_iso() -> str:
     )
 
 
-def _round_floats(value: Any, nonfinite: list[str], path: str = "$") -> Any:
-    """Round floats and replace non-finite values with ``None``."""
-    if isinstance(value, bool) or value is None or isinstance(value, (int, str)):
+def _sanitize(
+    value: Any, nonfinite: list[str], coerced: list[str], path: str = "$"
+) -> Any:
+    """Make ``value`` JSON-representable, whatever it is.
+
+    The contract is that stdout is one JSON object on *every* exit code, so
+    this walk has to be total. It used to return unknown objects unchanged,
+    and a TOML date inside an error's details then raised inside
+    ``json.dumps``: the command printed nothing at all and exited 1, which is
+    the one outcome the envelope exists to prevent. Anything unrecognized
+    becomes a string, and the substitution is reported as a warning rather
+    than made silently.
+    """
+    if isinstance(value, bool) or value is None or isinstance(value, int | str):
         return value
     if isinstance(value, float):
         if math.isnan(value) or math.isinf(value):
@@ -62,13 +73,44 @@ def _round_floats(value: Any, nonfinite: list[str], path: str = "$") -> Any:
             return 0.0
         exponent = math.floor(math.log10(abs(value)))
         return round(value, max(0, _SIGNIFICANT_DIGITS - 1 - exponent))
-    if isinstance(value, dict):
-        return {k: _round_floats(v, nonfinite, f"{path}.{k}") for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_round_floats(v, nonfinite, f"{path}[{i}]") for i, v in enumerate(value)]
     if isinstance(value, StrEnum):
         return str(value)
-    return value
+    if isinstance(value, dict):
+        return {
+            str(k): _sanitize(v, nonfinite, coerced, f"{path}.{k}")
+            for k, v in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [
+            _sanitize(v, nonfinite, coerced, f"{path}[{i}]") for i, v in enumerate(value)
+        ]
+    if isinstance(value, set | frozenset):
+        return sorted(
+            (_sanitize(v, nonfinite, coerced, f"{path}[]") for v in value),
+            key=repr,
+        )
+    if isinstance(value, bytes | bytearray | memoryview):
+        # Pose blobs live in this shape; their contents have no business on
+        # stdout even if they could be encoded.
+        coerced.append(path)
+        return f"<{len(bytes(value))} bytes>"
+    coerced.append(path)
+    return _as_text(value)
+
+
+def _as_text(value: Any) -> str:
+    """``str(value)``, which is itself allowed to fail.
+
+    A function whose contract is "cannot fail" has to guard its own calls:
+    ``__str__`` and ``__repr__`` are arbitrary code, and one of them raising
+    would empty stdout just as surely as an unserializable type did.
+    """
+    for convert in (str, repr):
+        try:
+            return convert(value)
+        except Exception:  # the point is that anything here may raise
+            continue
+    return f"<unrenderable {type(value).__name__}>"
 
 
 @dataclass(slots=True)
@@ -218,7 +260,24 @@ class Envelope:
         raw["next"] = [n.to_dict() for n in self.next]
 
         nonfinite: list[str] = []
-        cleaned = _round_floats(raw, nonfinite)
+        coerced: list[str] = []
+        cleaned = _sanitize(raw, nonfinite, coerced)
+        if coerced:
+            cleaned["warnings"].append(
+                Warning_(
+                    code="VALUE_COERCED_TO_STRING",
+                    message=(
+                        f"{len(coerced)} value(s) were not JSON types and were "
+                        f"rendered as strings to keep stdout valid JSON: "
+                        f"{', '.join(coerced[:5])}"
+                    ),
+                    hint=(
+                        "The value is shown as text; if you need it typed, "
+                        "report where it came from."
+                    ),
+                    count=len(coerced),
+                ).to_dict()
+            )
         if nonfinite:
             cleaned["warnings"].append(
                 Warning_(
@@ -239,11 +298,20 @@ class Envelope:
     def render(self, pretty: bool = False) -> str:
         """Serialize to the exact bytes written to stdout (LF-terminated)."""
         data = self.to_dict()
+        # ``default=str`` is the last line of defence: ``_sanitize`` should
+        # have handled everything, and if it ever misses a type the caller
+        # still gets parseable JSON instead of a traceback and empty stdout.
         if pretty:
-            text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
+            text = json.dumps(
+                data, indent=2, ensure_ascii=False, allow_nan=False, default=str
+            )
         else:
             text = json.dumps(
-                data, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+                data,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
+                default=str,
             )
         return text + "\n"
 

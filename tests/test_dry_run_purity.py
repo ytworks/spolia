@@ -141,10 +141,59 @@ def _state_with_poses(workdir: Path, fixtures: Path) -> None:
     assert run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
 
 
+def _state_zero_byte_db(workdir: Path, fixtures: Path) -> None:
+    """What an interrupted first write leaves behind."""
+    _state_prepared(workdir, fixtures)
+    (workdir / "db").mkdir(parents=True, exist_ok=True)
+    (workdir / "db" / "spolia.sqlite").write_bytes(b"")
+
+
+def _state_stale_workdir_version(workdir: Path, fixtures: Path) -> None:
+    """A workdir written by an older format, which migration would rewrite."""
+    _state_prepared(workdir, fixtures)
+    (workdir / ".spolia").mkdir(parents=True, exist_ok=True)
+    (workdir / ".spolia" / "version").write_text("0")
+
+
+def _state_newer_schema(workdir: Path, fixtures: Path) -> None:
+    """A database from a newer spolia, which every command must refuse."""
+    import sqlite3
+
+    _state_with_poses(workdir, fixtures)
+    con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+    try:
+        con.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
+        con.commit()
+    finally:
+        con.close()
+
+
+def _state_reserved_characters(workdir: Path, fixtures: Path) -> None:
+    """A workdir whose name holds URI delimiters.
+
+    ``#`` and ``?`` in the path were read as URI delimiters, so SQLite opened
+    a different, empty database outside the workdir.
+    """
+    import os
+
+    nested = workdir / "job#1?x"
+    nested.mkdir(parents=True, exist_ok=True)
+    os.chdir(nested)
+    _state_with_poses(nested, fixtures)
+
+
+#: Derived from what the code branches on -- the workdir version file, and
+#: whether the database is absent, uninitialized, current or newer -- rather
+#: than from the states that happened to come to mind. Three of the five
+#: findings in the round that prompted this file lived in these states.
 STATES = {
     "empty": _state_empty,
     "prepared": _state_prepared,
     "with-poses": _state_with_poses,
+    "zero-byte-db": _state_zero_byte_db,
+    "stale-workdir-version": _state_stale_workdir_version,
+    "newer-schema": _state_newer_schema,
+    "reserved-characters": _state_reserved_characters,
 }
 
 
@@ -155,14 +204,24 @@ def test_no_command_writes_anything_under_dry_run(
     """The whole surface, in one state each. Reports every offender at once."""
     STATES[state](workdir, fixtures)
 
+    root = Path.cwd()
     offenders: dict[str, Any] = {}
+    internal: dict[str, Any] = {}
     for path in _commands_with_dry_run():
         label = " ".join(path)
-        before = _tree(workdir)
-        run(*path, *EXTRA_ARGV.get(label, []), "--dry-run", "--json")
-        after = _tree(workdir)
+        before = _tree(root)
+        res = run(*path, *EXTRA_ARGV.get(label, []), "--dry-run", "--json")
+        after = _tree(root)
         if before != after:
             offenders[label] = _diff(before, after)
+        # A preview must not report a bug for a state it can describe, and it
+        # must agree with the real run about whether the store is usable.
+        if res.exit_code == 1:
+            internal[label] = ((res.json or {}).get("error") or {}).get("message")
+    assert not internal, (
+        "these commands reported INTERNAL under --dry-run:\n"
+        + json.dumps(internal, indent=2, sort_keys=True)
+    )
 
     assert not offenders, (
         "these commands wrote to the workdir under --dry-run:\n"

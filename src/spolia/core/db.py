@@ -123,53 +123,111 @@ class DockRow:
 def connect(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
     """Open the store, creating and migrating it if needed.
 
-    ``read_only=True`` never creates anything: it raises when the database is
-    absent, rather than quietly opening a writable connection and leaving an
-    empty database behind. Reading is what ``status`` and every ``ls`` do, and
-    a read that creates state breaks ``--dry-run`` and surprises the caller.
+    ``read_only=True`` creates nothing and raises when there is no usable
+    database. Prefer :func:`reader`, which answers the same question without
+    the caller having to test for the file first.
     """
     if read_only:
-        if not path.is_file():
+        con = reader(path)
+        if con is None:
             raise FileNotFoundError(path)
-        return _connect_read_only(path)
+        return con
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=30.0, isolation_level=None)
     con.row_factory = sqlite3.Row
-    # WAL lets a reader (dock status) proceed while the writer commits.
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    con.execute("PRAGMA foreign_keys=ON")
-    con.executescript(_SCHEMA)
-    _migrate(con)
+    try:
+        # WAL lets a reader (dock status) proceed while the writer commits.
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA synchronous=NORMAL")
+        con.execute("PRAGMA foreign_keys=ON")
+        con.executescript(_SCHEMA)
+        _check_schema_version(con)
+        _migrate(con)
+    except sqlite3.DatabaseError as exc:
+        con.close()
+        # A file that is not a database at all -- truncated, or something else
+        # entirely under that name. Raising sqlite3's own error made it an
+        # INTERNAL "report this bug" when it is the caller's directory to fix.
+        from spolia.core.errors import WorkdirDatabaseCorrupt
+
+        raise WorkdirDatabaseCorrupt(
+            f"{path} is not a readable SQLite database: {exc}",
+            details={"path": str(path), "sqlite_error": str(exc)},
+        ) from exc
     return con
 
 
-def _connect_read_only(path: Path) -> sqlite3.Connection:
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0)
-    con.row_factory = sqlite3.Row
-    return con
+def _read_only_uri(path: Path) -> str:
+    """A ``file:`` URI for ``path``, with reserved characters encoded.
+
+    Pasting the path after ``file:`` let ``#`` and ``?`` in a workdir name be
+    read as URI delimiters: SQLite then opened a *different*, empty database
+    -- outside the workdir -- and every query failed with "no such table".
+    """
+    return f"{path.resolve().as_uri()}?mode=ro"
+
+
+def is_initialized(path: Path) -> bool:
+    """Whether ``path`` is a database with this project's tables in it.
+
+    A file's existence is not the question. A zero-byte ``spolia.sqlite`` is
+    what an interrupted first write leaves behind, and treating it as a
+    database turned every read into "no such table: docks", reported as an
+    INTERNAL bug rather than as an empty cache.
+    """
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    try:
+        con = sqlite3.connect(_read_only_uri(path), uri=True, timeout=30.0)
+    except sqlite3.Error:
+        return False
+    try:
+        row = con.execute(
+            "SELECT COUNT(*) AS n FROM sqlite_master"
+            " WHERE type='table' AND name IN ('docks','poses','meta')"
+        ).fetchone()
+        return bool(row and int(row[0]) == 3)
+    except sqlite3.DatabaseError:
+        return False
+    finally:
+        con.close()
 
 
 def reader(path: Path) -> sqlite3.Connection | None:
-    """A read-only connection, or None when there is no database yet.
+    """A read-only connection, or None when there is no usable database yet.
 
-    The alternative -- callers testing ``path.is_file()`` themselves before
-    connecting -- is the shape that let ``dock run --dry-run`` create the
-    database it was only supposed to read.
+    One door into the store: it encodes the path, treats an uninitialized file
+    as absent, and applies the *same* schema-version check the writable path
+    applies -- so a preview cannot report success on a database the real run
+    would refuse.
     """
-    if not path.is_file():
+    if not is_initialized(path):
         return None
-    return _connect_read_only(path)
+    con = sqlite3.connect(_read_only_uri(path), uri=True, timeout=30.0)
+    con.row_factory = sqlite3.Row
+    try:
+        _check_schema_version(con)
+    except BaseException:
+        con.close()
+        raise
+    return con
 
 
-def _migrate(con: sqlite3.Connection) -> None:
-    found = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+def _check_schema_version(con: sqlite3.Connection) -> int | None:
+    """Refuse a database written by a newer spolia. Writes nothing.
+
+    Shared by both doors: it used to live only on the writable path, so
+    ``--dry-run`` reported "verified at version 2" for a database the real
+    run rejected with exit 13.
+    """
+    try:
+        found = con.execute(
+            "SELECT value FROM meta WHERE key='schema_version'"
+        ).fetchone()
+    except sqlite3.DatabaseError:
+        return None
     if found is None:
-        con.execute(
-            "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
-            (str(SCHEMA_VERSION),),
-        )
-        return
+        return None
     version = int(found["value"])
     if version > SCHEMA_VERSION:
         from spolia.core.errors import WorkdirVersionMismatch
@@ -179,6 +237,17 @@ def _migrate(con: sqlite3.Connection) -> None:
             f"(schema {version} > {SCHEMA_VERSION}).",
             details={"found": version, "supported": SCHEMA_VERSION},
             hint="Upgrade spolia, or point --workdir at a different directory.",
+        )
+    return version
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    """Record the schema version on a database that has none yet."""
+    found = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    if found is None:
+        con.execute(
+            "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
+            (str(SCHEMA_VERSION),),
         )
 
 

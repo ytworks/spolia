@@ -661,3 +661,70 @@ def test_an_empty_shard_is_finished_before_any_pose_database_exists(
     for command in nxt:
         res = run(*command.split()[1:])
         assert res.exit_code == 0, res.stdout
+
+
+def test_migrate_preview_leaves_the_workdir_version_alone(workdir: Path) -> None:
+    """A preview that performs half the migration is worse than none: the next
+    real run then believed the workdir had already been migrated."""
+    assert run("config", "init", "--json").exit_code == 0
+    version_file = workdir / ".spolia" / "version"
+    version_file.parent.mkdir(parents=True, exist_ok=True)
+    version_file.write_text("0")
+
+    preview = run("cache", "migrate", "--dry-run", "--json")
+    assert preview.exit_code == 0, preview.stdout
+    assert version_file.read_text() == "0", "the preview rewrote the version"
+    assert any("0 -> 1" in a for a in preview.json["result"]["actions"]), preview.json
+
+    real = run("cache", "migrate", "--json")
+    assert real.exit_code == 0, real.stdout
+    assert version_file.read_text().strip() == "1"
+
+
+def test_migrate_preview_describes_initialising_an_empty_database(
+    workdir: Path,
+) -> None:
+    """A zero-byte database is what an interrupted first write leaves. The
+    preview says what the real run would do and leaves the file untouched."""
+    assert run("config", "init", "--json").exit_code == 0
+    db_file = workdir / "db" / "spolia.sqlite"
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+    db_file.write_bytes(b"")
+
+    preview = run("cache", "migrate", "--dry-run", "--json")
+    assert preview.exit_code == 0, preview.stdout
+    assert db_file.stat().st_size == 0, "the preview initialised the database"
+    assert any("would be initialized" in a for a in preview.json["result"]["actions"]), (
+        preview.json["result"]["actions"]
+    )
+
+    assert run("cache", "migrate", "--json").exit_code == 0
+    assert db_file.stat().st_size > 0
+
+
+def test_a_newer_database_is_refused_by_preview_and_by_the_real_run(
+    workdir: Path, project: dict[str, str]
+) -> None:
+    """The preview used to report "verified at version 2" for a database the
+    real run rejected with exit 13."""
+    import sqlite3
+
+    from spolia.core.exitcodes import Exit
+
+    con = sqlite3.connect(workdir / "db" / "spolia.sqlite")
+    try:
+        con.execute("UPDATE meta SET value='99' WHERE key='schema_version'")
+        con.commit()
+    finally:
+        con.close()
+
+    for argv in (
+        ("cache", "migrate", "--dry-run"),
+        ("cache", "migrate"),
+        ("dock", "run", "--dry-run"),
+        ("status",),
+        ("select", "run", "--dry-run"),
+    ):
+        res = run(*argv, "--json")
+        assert res.exit_code == int(Exit.SCHEMA_MISMATCH), (argv, res.stdout)
+        assert res.json["error"]["code"] == "WORKDIR_VERSION_MISMATCH", argv

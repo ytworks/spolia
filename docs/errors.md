@@ -222,6 +222,12 @@ Retryable: no
 
 Hint: This build supports the versions in details.supported. Request one of those via --schema-version, or upgrade spolia.
 
+### `WORKDIR_DATABASE_CORRUPT`
+
+Retryable: no
+
+Hint: The file at details.path is not a readable SQLite database. Move it aside and re-run the stage to rebuild it -- the poses are recomputable -- or point --workdir at another directory. Inspect first with: spolia status --json
+
 ### `WORKDIR_VERSION_MISMATCH`
 
 Retryable: no

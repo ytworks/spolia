@@ -54,6 +54,7 @@ spolia 0.1.0, envelope schema 1.
 | `SCHEMA_VERSION_UNSUPPORTED` | 13 `SCHEMA_MISMATCH` | no | This build supports the versions in details.supported. Request one of those via --schema-version, or upgrade spolia. |
 | `STAGE_NOT_READY` | 5 `PRECONDITION` | no | Run the command in details.required_command first, or inspect project state with: spolia status --json |
 | `UNKNOWN_OPTION` | 2 `USAGE` | no | Use a flag from details.did_you_mean, or list every valid flag with: spolia schema --command '<group> <verb>' --json |
+| `WORKDIR_DATABASE_CORRUPT` | 13 `SCHEMA_MISMATCH` | no | The file at details.path is not a readable SQLite database. Move it aside and re-run the stage to rebuild it -- the poses are recomputable -- or point --workdir at another directory. Inspect first with: spolia status --json |
 | `WORKDIR_LOCKED` | 12 `LOCKED` | yes | Another spolia process holds the lock (details.pid/host/command). Poll `spolia status --json` and retry when it clears. |
 | `WORKDIR_VERSION_MISMATCH` | 13 `SCHEMA_MISMATCH` | no | Run: spolia cache migrate --json |
 
