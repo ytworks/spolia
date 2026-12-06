@@ -1,0 +1,178 @@
+"""Regenerate committed schema and docs artifacts (invoked by `make schema`)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from spolia.schema.build import build_schema, render_markdown
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+
+
+def envelope_json_schema() -> dict:
+    """Hand-maintained JSON Schema for the stdout envelope contract."""
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://github.com/ytworks/spolia/docs/schema/envelope.v1.schema.json",
+        "title": "spolia stdout envelope",
+        "description": (
+            "Exactly one of these objects is printed on stdout by every spolia "
+            "command, on success and on failure alike."
+        ),
+        "type": "object",
+        "required": [
+            "schema_version",
+            "spolia_version",
+            "command",
+            "status",
+            "exit_code",
+            "started_at",
+            "artifacts",
+            "warnings",
+            "next",
+        ],
+        "properties": {
+            "schema_version": {"type": "string"},
+            "spolia_version": {"type": "string"},
+            "command": {"type": "string"},
+            "argv_digest": {"type": "string"},
+            "status": {"enum": ["ok", "noop", "partial", "error", "started"]},
+            "exit_code": {"type": "integer", "minimum": 0, "maximum": 13},
+            "run_id": {"type": "string"},
+            "workdir": {"type": "string"},
+            "started_at": {"type": "string"},
+            "finished_at": {"type": ["string", "null"]},
+            "duration_s": {"type": ["number", "null"]},
+            "cache": {
+                "type": "object",
+                "required": ["stage", "key", "hit"],
+                "properties": {
+                    "stage": {"type": "string"},
+                    "key": {"type": "string"},
+                    "hit": {"type": "boolean"},
+                    "inputs": {"type": "object"},
+                },
+            },
+            "counts": {
+                "type": "object",
+                "required": ["total", "done", "cached", "failed", "skipped"],
+                "additionalProperties": {"type": "integer"},
+            },
+            "result": {"type": "object"},
+            "partial_result": {"type": ["object", "null"]},
+            "error": {
+                "type": "object",
+                "required": ["code", "message", "hint", "retryable", "details"],
+                "properties": {
+                    "code": {"type": "string"},
+                    "message": {"type": "string"},
+                    "hint": {"type": "string", "minLength": 1},
+                    "retryable": {"type": "boolean"},
+                    "retry_after_s": {"type": ["number", "null"]},
+                    "details": {"type": "object"},
+                    "caused_by": {"type": ["string", "null"]},
+                    "docs_url": {"type": "string"},
+                },
+            },
+            "artifacts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["role", "path"],
+                    "properties": {
+                        "role": {"type": "string"},
+                        "path": {"type": "string"},
+                        "bytes": {"type": "integer"},
+                        "sha256": {"type": "string"},
+                    },
+                },
+            },
+            "warnings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["code", "count", "message", "hint"],
+                    "properties": {
+                        "code": {"type": "string"},
+                        "count": {"type": "integer"},
+                        "message": {"type": "string"},
+                        "hint": {"type": "string"},
+                    },
+                },
+            },
+            "next": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["command", "why"],
+                    "properties": {
+                        "command": {"type": "string"},
+                        "why": {"type": "string"},
+                    },
+                },
+            },
+        },
+        # An envelope reports either a result or an error, never both. Both
+        # branches must exclude the other key, or `oneOf` still admits a
+        # document carrying both.
+        "oneOf": [
+            {"required": ["result"], "not": {"required": ["error"]}},
+            {"required": ["error"], "not": {"required": ["result"]}},
+        ],
+    }
+
+
+def errors_markdown(schema: dict) -> str:
+    lines = [
+        "# spolia error codes",
+        "",
+        "<!-- GENERATED by `make schema`. Do not edit. -->",
+        "",
+        "Every failure carries a stable `code`, an exit status, and a `hint`",
+        "naming the next action. An agent should branch on `code`, not on the",
+        "message text.",
+        "",
+    ]
+    by_exit: dict[int, list[dict]] = {}
+    for e in schema["error_codes"]:
+        by_exit.setdefault(e["exit_code"], []).append(e)
+    exit_names = {e["code"]: e for e in schema["exit_codes"]}
+    for code in sorted(by_exit):
+        meta = exit_names[code]
+        lines += [
+            f"## Exit {code} - `{meta['name']}`",
+            "",
+            f"{meta['meaning']} **Agent action:** {meta['agent_action']}",
+            "",
+        ]
+        for e in by_exit[code]:
+            lines += [
+                f"### `{e['code']}`",
+                "",
+                f"Retryable: {'yes' if e['retryable'] else 'no'}",
+                "",
+                f"Hint: {e['hint_template']}",
+                "",
+            ]
+    return "\n".join(lines) + "\n"
+
+
+def main() -> None:
+    schema = build_schema()
+    (DOCS / "schema" / "cli.v1.json").write_text(
+        json.dumps(schema, indent=2, sort_keys=True) + "\n"
+    )
+    (DOCS / "schema" / "envelope.v1.schema.json").write_text(
+        json.dumps(envelope_json_schema(), indent=2, sort_keys=True) + "\n"
+    )
+    (DOCS / "cli.md").write_text(render_markdown(schema))
+    (DOCS / "errors.md").write_text(errors_markdown(schema))
+    print(
+        "regenerated: docs/schema/cli.v1.json, docs/schema/envelope.v1.schema.json, docs/cli.md, docs/errors.md"
+    )
+
+
+if __name__ == "__main__":
+    main()

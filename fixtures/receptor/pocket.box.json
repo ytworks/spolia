@@ -1,0 +1,13 @@
+{
+  "note": "Reference box measured from the STI-571 ligand of 1IEP plus 5 A padding. In real use a human supplies these numbers; spolia never computes them.",
+  "center": {
+    "x": 15.614,
+    "y": 53.38,
+    "z": 15.455
+  },
+  "size": {
+    "x": 18.7,
+    "y": 26.7,
+    "z": 23.5
+  }
+}

@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Without these, each worker spawns its own OpenMP pool and oversubscribes
+  # the runner.
+  OMP_NUM_THREADS: 1
+  OPENBLAS_NUM_THREADS: 1
+  MKL_NUM_THREADS: 1
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - name: Install
+        # A venv, not --system: the runner's /usr interpreter is externally
+        # managed and uv refuses to install into it.
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[chem,dev]"
+      - run: .venv/bin/ruff check src tests scripts
+      - run: .venv/bin/ruff format --check src tests scripts
+      - name: mypy (advisory)
+        continue-on-error: true
+        run: .venv/bin/mypy
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install ${{ matrix.python }}
+      - name: Install
+        run: |
+          uv venv --python ${{ matrix.python }} .venv
+          uv pip install --python .venv/bin/python -e ".[chem,dev]"
+      - name: Fast tests
+        # -m "not vina" excludes real docking; the container job covers that.
+        run: .venv/bin/pytest -m "not vina" -p no:warnings --cov=spolia --cov-report=term-missing
+      - name: Coverage floor on the agent-facing contract
+        run: |
+          .venv/bin/coverage report \
+            --include='src/spolia/cli/*,src/spolia/core/*,src/spolia/config/*' \
+            --fail-under=75
+
+  schema:
+    # The drift gate. Cheap, and it is what keeps the agent-facing contract
+    # honest over time, so it is a required check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python -e ".[chem,dev]"
+      - name: Regenerate the committed schema and docs
+        run: .venv/bin/python scripts/generate_docs.py
+      - name: Fail on drift
+        run: |
+          if ! git diff --quiet -- docs/; then
+            echo "::error::The CLI surface or error registry changed but the"
+            echo "::error::generated docs were not updated. Run 'make schema'"
+            echo "::error::and review the diff -- docs/schema/cli.v1.json is"
+            echo "::error::the contract agents read."
+            git diff --stat -- docs/
+            git diff -- docs/ | head -200
+            exit 1
+          fi
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (amd64 only on PRs; arm64 is published on release)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: spolia:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: doctor must pass inside the image
+        run: |
+          docker run --rm spolia:ci doctor --json | tee doctor.json
+          jq -e '.result.checks.vina.ok' doctor.json
+          jq -e '.result.checks.workdir.sqlite_wal_ok' doctor.json
+          jq -e '.result.checks.cpu.thread_pins_unset | length == 0' doctor.json
+      - name: schema must be dumpable inside the image
+        # Every command wraps its payload in the stdout envelope, so the schema
+        # is at .result -- not at the top level.
+        run: docker run --rm spolia:ci schema --json | jq -e '.result.commands | length > 0'
+      - name: End-to-end smoke test on the fixtures
+        # Also asserts the artifacts are host-owned, which is what makes a bind
+        # mount usable from an arbitrary uid.
+        run: ./scripts/image_smoke.sh spolia:ci

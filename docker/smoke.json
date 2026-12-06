@@ -1,0 +1,20 @@
+{
+  "_comment": "Smoke-test config for the container image. Paths are the mount points scripts/image_smoke.sh uses. Deliberately tiny: 5 fragments at exhaustiveness 4, set size 2, so the whole pipeline runs in seconds while still exercising every stage.",
+  "schema_version": "1",
+  "project": {"seed": 42},
+  "library_import": {"input": ["/fixtures/library/five.smi"]},
+  "receptor": {
+    "pdb": "/fixtures/receptor/pocket.pdb",
+    "box": {
+      "center_x": 15.614,
+      "center_y": 53.38,
+      "center_z": 15.455,
+      "size_x": 18.7,
+      "size_y": 26.7,
+      "size_z": 23.5
+    }
+  },
+  "dock": {"exhaustiveness": 4},
+  "select": {"set_size": 2, "per_subpocket": 8},
+  "report": {"format": ["json"]}
+}
