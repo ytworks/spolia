@@ -128,10 +128,12 @@ class SetScore:
 def implied_linked_size(poses: list[Pose]) -> dict[str, Any]:
     """Size of the molecule this set implies if every member were linked.
 
-    Reported because it is usually far above lead-like: k=5 of median Enamine
-    fragments plus 3-atom linkers is ~83 heavy atoms (MW ~1150), where
-    lead-like is 25. A set is a map of sub-pocket hypotheses and growth
-    vectors, not a blueprint for one molecule.
+    Reported because it is usually far above lead-like. At the median fragment
+    size this scoring assumes (``heavy_atom_ref = 16``), k=5 plus 3-atom
+    linkers is 5*16 + 3*4 = 92 heavy atoms (MW ~1220), and even k=3 is
+    3*16 + 3*2 = 54 (MW ~720), against a lead-like limit of 25. A set is a map
+    of sub-pocket hypotheses and growth vectors, not a blueprint for one
+    molecule.
     """
     heavy = sum(p.n_heavy for p in poses)
     linkers = 3 * max(0, len(poses) - 1)

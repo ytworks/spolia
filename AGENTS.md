@@ -201,10 +201,12 @@ Read this before reporting findings to a human.
   Vina affinities are not additive across separate ligands. The output ranks
   candidate seeds for fragment linking or merging; nothing more.
 - Differences below ~0.5 kcal/mol are **inside Vina's noise floor** and are not
-  information. spolia reports the top 30 sets for this reason — there is no
-  single "best" set.
-- A 3-5 fragment set implies a linked molecule far above lead-like size
-  (k=5 is roughly 87 heavy atoms, MW ~1150). The report prints the implied size
+  information. For this reason `select` keeps the top 30 sets and a report
+  shows the top 10 by default — there is no single "best" set.
+- A 3-5 fragment set implies a linked molecule far above lead-like size. At the
+  median fragment size the scoring assumes (16 heavy atoms), k=5 plus 3-atom
+  linkers is 5x16 + 3x4 = 92 heavy atoms (MW ~1220) and k=3 is 54 (MW ~720),
+  against a lead-like limit of 25. The report prints the implied size
   as a warning. Treat a set as a map of sub-pocket hypotheses and growth
   vectors, not as a blueprint for one molecule.
 - **Read `result.search.optimality` before reporting a set as "the best".**
