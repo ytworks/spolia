@@ -40,7 +40,7 @@ image: ## Build the container image for this architecture
 
 image-check: image ## Build, then verify the image end to end
 	docker run --rm spolia:dev doctor --json | jq -e '.result.ok'
-	docker run --rm spolia:dev schema --json | jq -e '.commands | length > 0'
+	docker run --rm spolia:dev schema --json | jq -e '.result.commands | length > 0'
 	./scripts/image_smoke.sh spolia:dev
 
 image-arm64: ## Build the arm64 image. Needs binfmt/QEMU registered on the host.
