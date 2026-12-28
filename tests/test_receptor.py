@@ -8,13 +8,19 @@ actually work, which is asserted rather than assumed.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 from tests.cli_harness import run
 
 from spolia.config.models import BoxConfig, ReceptorConfig
-from spolia.core.errors import BoxRequired, InputUnreadable, ReceptorTemplateMismatch
+from spolia.core.errors import (
+    BoxRequired,
+    InputFormatInvalid,
+    InputUnreadable,
+    ReceptorTemplateMismatch,
+)
 from spolia.core.exitcodes import Exit
 from spolia.receptor import prepare as rp
 
@@ -93,20 +99,233 @@ def test_box_key_changes_with_the_box(fixtures: Path) -> None:
     assert a[1] != b[1], "the box key must change"
 
 
+def test_plain_receptor_keys_and_version_policy(
+    fixtures: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from spolia.core.hashing import file_digest, receptor_key
+
+    cfg = _cfg(fixtures)
+    pdb = fixtures / "receptor" / "pocket.pdb"
+    monkeypatch.setattr(rp, "package_version", lambda name: "1")
+    legacy = receptor_key(
+        pdb_digest=file_digest(pdb),
+        clean_params={**rp.clean_params(cfg), "flex_residue": []},
+        tool_versions={"meeko": "1"},
+    )
+    assert rp.keys_for(cfg, pdb)[0] == legacy
+    ignored = rp.keys_for(cfg, pdb, ignore_tool_versions=True)
+    monkeypatch.setattr(rp, "package_version", lambda name: "2")
+    assert rp.keys_for(cfg, pdb)[0] != legacy
+    assert rp.keys_for(cfg, pdb, ignore_tool_versions=True) == ignored
+    template = tmp_path / "template.json"
+    template.write_text("{}")
+    cfg.add_templates = [str(template)]
+    original = rp.keys_for(cfg, pdb)
+    template.write_text('{"new": true}')
+    assert rp.keys_for(cfg, pdb) != original
+
+
+@pytest.fixture
+def mixed_pdb(tmp_path: Path) -> Path:
+    src = tmp_path / "mixed.pdb"
+    src.write_text(
+        "MODEL        1\n"
+        "ATOM      1  N   ALA A   1       1.000   0.000   0.000  1.00 10.00           N\n"
+        "ATOM      2  CA BALA A   1       2.000   0.000   0.000  0.50 10.00           C\n"
+        "ATOM      3  CA AALA A   1       3.000   0.000   0.000  0.50 10.00           C\n"
+        "HETATM    4  O   HOH A   2       4.000   0.000   0.000  1.00 10.00           O\n"
+        "HETATM    5 ZN    ZN A   3       5.000   0.000   0.000  1.00 10.00          ZN\n"
+        "HETATM    6  C   LIG A   4       6.000   0.000   0.000  1.00 10.00           C\n"
+        "ATOM      7  N   ALA B   1       7.000   0.000   0.000  1.00 10.00           N\n"
+        "ENDMDL\nMODEL        2\n"
+        "ATOM      8  N   ALA B   1       8.000   0.000   0.000  1.00 10.00           N\n"
+        "ENDMDL\nEND\n"
+    )
+    return src
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, [1, 2, 7]),
+        ({"chain": ["A"], "altloc": "A", "keep_hetero": ["ZN"]}, [1, 3, 5]),
+        ({"chain": ["A"], "altloc": "B", "keep_waters": True}, [1, 2, 4]),
+        ({"chain": ["A"], "altloc": "none"}, [1]),
+        ({"model": 2, "chain": ["B"]}, [8]),
+    ],
+)
+def test_filtered_structure(mixed_pdb: Path, options: dict, expected: list[int]) -> None:
+    text = rp.filtered_pdb(ReceptorConfig(**options), mixed_pdb)
+    atoms = [line for line in text.splitlines() if line.startswith(("ATOM", "HETATM"))]
+    assert [float(line[30:38]) for line in atoms] == expected
+    assert all(line[16] == " " for line in atoms)
+
+
+def test_mmcif_is_converted_to_one_pdb_model(mixed_pdb: Path) -> None:
+    import gemmi
+
+    cif = mixed_pdb.with_suffix(".cif")
+    gemmi.read_structure(str(mixed_pdb)).make_mmcif_document().write_file(str(cif))
+    text = rp.filtered_pdb(ReceptorConfig(model=2), cif)
+    atoms = [line for line in text.splitlines() if line.startswith("ATOM")]
+    assert len(atoms) == 1 and atoms[0][21] == "B"
+    assert float(atoms[0][30:38]) == 8.0
+
+
+@pytest.mark.parametrize("options", [{"model": 3}, {"chain": ["A", "Z"]}])
+def test_invalid_receptor_selection(mixed_pdb: Path, options: dict) -> None:
+    with pytest.raises(InputFormatInvalid):
+        rp.filtered_pdb(ReceptorConfig(**options), mixed_pdb)
+
+
+def test_legacy_receptors_require_verified_filtering_or_a_pinned_key(
+    workdir: Path, mixed_pdb: Path, fixtures: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.errors import ReceptorNotPrepared
+    from spolia.core.paths import Workdir
+    from spolia.receptor.resolve import resolve_receptor
+
+    wd = Workdir.resolve(workdir)
+    cfg = SpoliaConfig()
+    plain = str(fixtures / "receptor" / "pocket.pdb")
+    meta = {"receptor_key": "legacy", "pdb": plain, "clean_params": {}}
+    monkeypatch.setattr(Workdir, "iter_prepared_receptors", lambda self: [workdir])
+    monkeypatch.setattr(rp, "read_meta", lambda path: meta)
+    assert resolve_receptor(wd, cfg) == meta
+    meta["clean_params"] = {"chain": ["A"]}
+    with pytest.raises(ReceptorNotPrepared):
+        resolve_receptor(wd, cfg)
+    meta.update(pdb=str(mixed_pdb), clean_params={})
+    with pytest.raises(ReceptorNotPrepared):
+        resolve_receptor(wd, cfg)
+    cfg.dock.receptor = "legacy"
+    assert resolve_receptor(wd, cfg) == meta
+
+
+def test_path_selector_requires_current_structure_and_options(
+    workdir: Path, mixed_pdb: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.errors import ReceptorAmbiguous, ReceptorNotPrepared
+    from spolia.core.paths import Workdir
+    from spolia.core.state import _receptor_status
+    from spolia.receptor.resolve import resolve_receptor
+
+    wd = Workdir.resolve(workdir)
+    cfg = SpoliaConfig()
+    cfg.project.ignore_tool_versions = True
+    cfg.dock.receptor = mixed_pdb.name
+    cfg.receptor.pdb = str(mixed_pdb)
+    cfg.receptor.chain = ["B"]
+
+    def preparation(chain: str) -> dict:
+        rec = ReceptorConfig(pdb=str(mixed_pdb), chain=[chain])
+        return {
+            "receptor_key": rp.receptor_key_for(
+                rec, mixed_pdb, ignore_tool_versions=True
+            ),
+            "pdb": rec.pdb,
+            "clean_params": rp.clean_params(rec),
+            "structure_filter_version": rp.STRUCTURE_FILTER_VERSION,
+        }
+
+    prepared = {"A": preparation("A")}
+    monkeypatch.setattr(
+        Workdir, "iter_prepared_receptors", lambda self: [workdir / k for k in prepared]
+    )
+    monkeypatch.setattr(rp, "read_meta", lambda path: prepared[path.parent.name])
+    with pytest.raises(ReceptorNotPrepared):
+        resolve_receptor(wd, cfg)
+    status = _receptor_status(wd, cfg)
+    assert status.state == "stale"
+    assert "receptor.chain" in status.changed_params
+
+    prepared["B"] = preparation("B")
+    assert resolve_receptor(wd, cfg) == prepared["B"]
+    assert _receptor_status(wd, cfg).key == prepared["B"]["receptor_key"]
+    cfg.receptor.pdb = str(workdir / "another.pdb")
+    with pytest.raises(ReceptorAmbiguous):
+        resolve_receptor(wd, cfg)
+    cfg.receptor.pdb = None
+    assert resolve_receptor(wd, cfg) == prepared["B"]
+    mixed_pdb.write_text(mixed_pdb.read_text().replace("7.000", "7.125"))
+    with pytest.raises(ReceptorNotPrepared):
+        resolve_receptor(wd, cfg)
+    assert _receptor_status(wd, cfg).state == "stale"
+
+
+def test_key_selector_pins_preparation_but_still_checks_box_and_flex(
+    workdir: Path, mixed_pdb: Path, fixtures: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.errors import ReceptorAmbiguous, ReceptorNotPrepared
+    from spolia.core.hashing import short
+    from spolia.core.paths import Workdir
+    from spolia.receptor.resolve import resolve_receptor
+
+    wd = Workdir.resolve(workdir)
+    cfg = SpoliaConfig(receptor=_cfg(fixtures, chain=["A"]))
+    cfg.receptor.pdb = str(mixed_pdb)
+    key, box_key = rp.keys_for(cfg.receptor, mixed_pdb)
+    meta = {"receptor_key": key, "pdb": str(mixed_pdb), "box_key": box_key}
+    monkeypatch.setattr(Workdir, "iter_prepared_receptors", lambda self: [workdir])
+    monkeypatch.setattr(rp, "read_meta", lambda path: meta)
+    cfg.receptor.chain = ["B"]
+    mixed_pdb.unlink()
+    cfg.dock.receptor = key[-1]
+    with pytest.raises(ReceptorAmbiguous):
+        resolve_receptor(wd, cfg)
+    for selector in (key, short(key), key.split(":")[1]):
+        cfg.dock.receptor = selector
+        assert resolve_receptor(wd, cfg) == meta
+
+    meta["flex_pdbqt"] = "unsupported"
+    with pytest.raises(ReceptorNotPrepared, match="flexible"):
+        resolve_receptor(wd, cfg)
+    meta.pop("flex_pdbqt")
+    cfg.receptor.box.center_x = cfg.receptor.box.center[0] + 1.0
+    with pytest.raises(ReceptorNotPrepared, match="box"):
+        resolve_receptor(wd, cfg)
+
+
 # --- template mismatch ------------------------------------------------------
 
 
-def test_unknown_residue_raises_template_mismatch(fixtures: Path, tmp_path: Path) -> None:
-    cfg = _cfg(fixtures)
-    cfg.pdb = str(_broken_pdb(fixtures, tmp_path))
+def test_unknown_residue_raises_template_mismatch(tmp_path: Path) -> None:
+    # Replay the failure because recent Meeko versions try to contact the
+    # PDB chemical component dictionary for an unknown residue named XYZ.
+    cmd = [rp.SCRIPT]
+    proc = subprocess.CompletedProcess(
+        cmd,
+        1,
+        "Input residues {'A:271': 'XYZ'} not in residue_templates\n"
+        "Recommendations:\nUse --delete_residues to ignore them.\n",
+        "",
+    )
     with pytest.raises(ReceptorTemplateMismatch) as exc:
-        rp.prepare(cfg, out_dir=tmp_path / "rec")
+        rp._raise_prep_failure(cmd, proc, tmp_path / "broken.pdb")
     details = exc.value.details
     assert details["bad_residues"] == ["A:XYZ:271"]
     # Meeko's own advice is failure-specific and must be surfaced verbatim.
     assert details["meeko_recommendations"]
     assert any("delete_residues" in line for line in details["meeko_recommendations"])
     assert "A:XYZ:271" in exc.value.hint
+
+
+def test_malformed_known_residue_fails_without_remote_templates(
+    fixtures: Path, tmp_path: Path
+) -> None:
+    # A local GLY template cannot accommodate the extra atoms in this residue.
+    # Exercise the actual subprocess without Meeko's unknown-residue lookup.
+    pdb = _broken_pdb(fixtures, tmp_path)
+    pdb.write_text(pdb.read_text().replace("XYZ", "GLY"))
+    cfg = _cfg(fixtures)
+    cfg.pdb = str(pdb)
+    with pytest.raises(ReceptorTemplateMismatch) as exc:
+        rp.prepare(cfg, out_dir=tmp_path / "rec")
+    assert "A:271" in exc.value.details["stderr_tail"]
+    assert "--delete-residue" in exc.value.hint
 
 
 def test_the_recovery_the_hint_names_actually_works(
@@ -119,17 +338,27 @@ def test_the_recovery_the_hint_names_actually_works(
     assert prepared.atoms > 500
 
 
-def test_delete_bad_res_cannot_rescue_a_midchain_residue(
+def test_missing_ccd_template_identifies_the_affected_residue(
     fixtures: Path, tmp_path: Path
 ) -> None:
-    """Meeko cannot delete a mid-chain residue, and the hint says so.
-
-    This is why the hint does not lead with --delete-bad-res.
-    """
+    """Meeko 0.9 can fail while retrieving unknown templates even with -x."""
     cfg = _cfg(fixtures, delete_bad_res=True)
-    cfg.pdb = str(_broken_pdb(fixtures, tmp_path))
-    with pytest.raises(ReceptorTemplateMismatch):
-        rp.prepare(cfg, out_dir=tmp_path / "rec")
+    pdb = _broken_pdb(fixtures, tmp_path)
+    cmd = rp._build_command(rp.SCRIPT, cfg, pdb, tmp_path / "rec")
+    assert "--delete_bad_res" in cmd
+    proc = subprocess.CompletedProcess(
+        cmd,
+        1,
+        "Residue name ZN templated from PDB CCD for A:300\n"
+        "Residue name XYZ templated from PDB CCD for A:271\n"
+        "Max retries reached. Could not download CIF file for XYZ.\n",
+        "",
+    )
+    with pytest.raises(ReceptorTemplateMismatch) as exc:
+        rp._raise_prep_failure(cmd, proc, pdb)
+    assert exc.value.details["bad_residues"] == ["A:XYZ:271"]
+    assert "--delete-residue" in exc.value.hint
+    assert "--add-templates" in exc.value.hint
 
 
 def test_residue_parsing_handles_meekos_dict_format() -> None:
@@ -183,6 +412,23 @@ def test_cli_prepare_then_cached(workdir: Path, fixtures: Path) -> None:
     second = run("receptor", "prepare", *_flags(fixtures), "--json")
     assert second.json["status"] == "noop"
     assert second.json["cache"]["hit"] is True
+
+
+def test_cli_selection_reaches_meeko(workdir: Path, fixtures: Path) -> None:
+    flags = _flags(fixtures)
+    res = run("receptor", "prepare", *flags, "--chain", "A", "--json")
+    assert res.exit_code == 0, res.stdout
+    cleaned = Path(res.json["result"]["clean_pdb"])
+    meta = json.loads((cleaned.parent / "meta.json").read_text())
+    assert meta["structure_filter_version"] == rp.STRUCTURE_FILTER_VERSION
+    assert meta["command"][meta["command"].index("--read_pdb") + 1] == str(cleaned)
+    assert res.json["result"]["atoms"] > 500
+    missing = run("receptor", "prepare", *flags, "--model", "2", "--json")
+    assert missing.exit_code == int(Exit.INPUT_DATA), missing.stdout
+    assert missing.json["error"]["details"]["model"] == 2
+    unsupported = run("receptor", "prepare", *flags, "--flex-residue", "A:271", "--json")
+    assert unsupported.exit_code == int(Exit.USAGE), unsupported.stdout
+    assert unsupported.json["error"]["code"] == "UNKNOWN_OPTION"
 
 
 def test_two_boxes_coexist_in_the_cache(workdir: Path, fixtures: Path) -> None:

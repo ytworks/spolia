@@ -192,6 +192,8 @@ def test_schema_marks_cache_key_options(workdir: Path) -> None:
     schema = run("schema", "--json").json["result"]
     by_path = {" ".join(c["path"]): c for c in schema["commands"]}
     assert by_path, "schema produced no commands"
+    select = {opt["name"]: opt for opt in by_path["select run"]["options"]}
+    assert select["--compare"]["affects_cache_key"] is True
     for cmd in by_path.values():
         for opt in cmd["options"]:
             assert isinstance(opt["affects_cache_key"], bool)

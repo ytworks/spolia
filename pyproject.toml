@@ -66,6 +66,7 @@ ignore = ["E501", "B008", "RUF001", "RUF002", "RUF003"]
 "tests/*" = ["B011", "C408"]
 
 [tool.mypy]
+plugins = ["pydantic.mypy"]
 python_version = "3.12"
 packages = ["spolia"]
 mypy_path = "src"

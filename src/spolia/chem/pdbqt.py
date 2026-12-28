@@ -28,6 +28,30 @@ class PdbqtError(RuntimeError):
     """Meeko refused to parameterize this molecule."""
 
 
+_AUTODOCK_ELEMENTS = {
+    "A": "C",
+    "NA": "N",
+    "NS": "N",
+    "OA": "O",
+    "OS": "O",
+    "SA": "S",
+    "HD": "H",
+    "HS": "H",
+}
+
+
+def element_for_atom_type(atom_type: str) -> str:
+    """Convert PDBQT atom types to element symbols for SDF and complex PDB."""
+    kind = atom_type.strip()
+    if kind in _AUTODOCK_ELEMENTS:
+        return _AUTODOCK_ELEMENTS[kind]
+    if kind.startswith("CG"):
+        return "C"
+    if kind.isalpha() and len(kind) <= 2:
+        return kind.capitalize()
+    return "X"
+
+
 @lru_cache(maxsize=1)
 def _meeko() -> tuple[Any, Any]:
     try:

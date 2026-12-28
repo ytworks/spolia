@@ -60,7 +60,6 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 ENV SPOLIA_WORKDIR=/work \
     SPOLIA_OUTPUT=json \
-    SPOLIA_VINA_BIN=/opt/env/bin/vina \
     HOME=/tmp \
     XDG_CACHE_HOME=/tmp/.cache \
     PYTHONDONTWRITEBYTECODE=1

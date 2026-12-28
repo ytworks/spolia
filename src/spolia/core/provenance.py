@@ -55,13 +55,13 @@ def key_tool_versions(*, ignore: bool = False) -> dict[str, str]:
 
 
 @cache
-def vina_binary(path: str | None = None) -> str | None:
-    return path if path and shutil.which(path) else shutil.which("vina")
+def vina_binary() -> str | None:
+    return shutil.which("vina")
 
 
 @cache
-def vina_binary_version(path: str | None = None) -> str | None:
-    exe = vina_binary(path)
+def vina_binary_version() -> str | None:
+    exe = vina_binary()
     if not exe:
         return None
     try:

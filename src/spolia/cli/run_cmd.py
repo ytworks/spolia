@@ -110,13 +110,13 @@ def _body_for(stage: str, handoff: dict[str, Any]) -> Any:
 
         return prepare_body
     if stage == "dock":
-        from spolia.cli.dock_cmd import run_body
+        from spolia.cli.dock_cmd import run_body as dock_run
 
-        return lambda ctx: run_body(ctx)
+        return dock_run
     if stage == "select":
         from spolia.cli.select_cmd import run_body
 
-        return lambda ctx: run_body(ctx, compare=ctx.config.select.compare)
+        return run_body
     if stage == "report":
         from spolia.cli.report_cmd import build_body
 
@@ -152,6 +152,10 @@ def run_body(
     forced = set(force_stage or [])
 
     if ctx.dry_run:
+        if "select" in planned and ctx.config.select.subpockets == "file":
+            from spolia.select.keys import configured_spheres
+
+            configured_spheres(ctx.config.select)
         env.result = {
             "dry_run": True,
             "stages_planned": planned,
@@ -202,7 +206,11 @@ def run_body(
             if int(payload.get("exit_code", 0)) == 0:
                 ok += 1
                 if stage == "select" and stage_env.cache is not None:
-                    handoff["select_key"] = stage_env.cache.key
+                    # A cached selection predating full keys is addressable
+                    # only by the directory name verified by select run.
+                    handoff["select_key"] = (stage_env.result or {}).get(
+                        "select_key", stage_env.cache.key
+                    )
             else:
                 failed += 1
                 if stop_on == "error":

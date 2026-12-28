@@ -14,6 +14,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from spolia.core.atomic import atomic_path, write_json
+from spolia.core.errors import InputFormatInvalid
+
 #: ``fragment_id`` *is* the standardized InChIKey -- stable, unique and
 #: human-recognizable -- so no separate inchikey column is carried.
 FIELDS = (
@@ -67,38 +70,29 @@ class Meta:
 
 def write_manifest(path: Path, entries: Iterable[Entry]) -> int:
     """Write the SMILES CSV atomically; returns the row count."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
     count = 0
-    with tmp.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_path(path) as tmp, tmp.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(FIELDS))
         writer.writeheader()
         for entry in entries:
             writer.writerow(entry.to_row())
             count += 1
-    tmp.replace(path)
     return count
 
 
 def write_rejects(path: Path, rows: Iterable[dict[str, Any]]) -> int:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
     count = 0
-    with tmp.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_path(path) as tmp, tmp.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(REJECT_FIELDS))
         writer.writeheader()
         for row in rows:
             writer.writerow({k: row.get(k, "") for k in REJECT_FIELDS})
             count += 1
-    tmp.replace(path)
     return count
 
 
 def write_meta(path: Path, meta: Meta) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(meta.to_dict(), indent=2, sort_keys=True) + "\n")
-    tmp.replace(path)
+    write_json(path, meta.to_dict())
 
 
 def read_meta(path: Path) -> Meta | None:
@@ -135,6 +129,33 @@ def read_manifest(path: Path) -> Iterator[Entry]:
                 heavy_atoms=int(row.get("heavy_atoms") or 0),
                 formal_charge=int(row.get("formal_charge") or 0),
             )
+
+
+def work_entries(entries: Iterable[Entry]) -> list[Entry]:
+    """One work unit per molecule, preserving first occurrence order.
+
+    With deduplication disabled the manifest records every catalogue row.
+    Identical molecules share the same prepared file and dock, so scheduling
+    them twice would give concurrent workers the same output path. Distinct
+    standardized structures sharing one InChIKey cannot safely share it.
+    """
+    unique: dict[str, Entry] = {}
+    for entry in entries:
+        first = unique.setdefault(entry.fragment_id, entry)
+        if first.smiles != entry.smiles:
+            raise InputFormatInvalid(
+                f"Different structures share fragment_id {entry.fragment_id}.",
+                details={
+                    "fragment_id": entry.fragment_id,
+                    "source_ids": [first.source_id, entry.source_id],
+                    "smiles": [first.smiles, entry.smiles],
+                },
+                hint=(
+                    "Ask the human which structure to keep, then re-import the "
+                    "corrected file with spolia library import --input <file> --json."
+                ),
+            )
+    return list(unique.values())
 
 
 def count_manifest(path: Path) -> int:

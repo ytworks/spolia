@@ -22,13 +22,19 @@ numeric views, so Stage B parameters never couple to the durable cache.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from spolia.core.hashing import short
 
 #: Bumped when the on-disk layout changes incompatibly.
 WORKDIR_FORMAT_VERSION = "1"
+
+_SHORT_KEY = re.compile(r"[0-9a-f]{16}")
+_FULL_KEY = re.compile(r"blake2b:[0-9a-f]{32}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,8 +164,78 @@ class Workdir:
         return self.root / "derived" / short(shortlist_key)
 
     # --- results ---
+    def subpockets_file(self, key: str) -> Path:
+        return self.root / "results" / "subpockets" / f"{short(key)}.json"
+
     def select_dir(self, select_key: str) -> Path:
         return self.root / "results" / "select" / short(select_key)
+
+    def selection_files(self, name: str) -> list[Path]:
+        """Saved selection artifacts, newest first with a deterministic tie break."""
+        root = self.root / "results" / "select"
+        return sorted(
+            (
+                p
+                for p in root.glob(f"*/{name}")
+                if _SHORT_KEY.fullmatch(p.parent.name) and p.is_file()
+            ),
+            key=lambda p: (p.stat().st_mtime_ns, p.parent.name),
+            reverse=True,
+        )
+
+    def read_selection(
+        self, key: str, *, allow_legacy: bool = False
+    ) -> dict[str, Any] | None:
+        """Read and validate the selection in its abbreviated cache directory.
+
+        Older files can be reused for the computed current key. A caller
+        explicitly providing a full key requires proof of all its digits.
+        """
+        from spolia.core.errors import StageNotReady
+
+        full = _FULL_KEY.fullmatch(key) is not None
+        if not full and not _SHORT_KEY.fullmatch(key):
+            return None
+        path = self.select_dir(key) / "sets.json"
+        try:
+            payload = json.loads(path.read_text())
+            if not isinstance(payload, dict) or not isinstance(payload.get("sets"), list):
+                raise ValueError("missing selection sets")
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, RecursionError) as exc:
+            raise StageNotReady(
+                "The saved selection is unreadable.",
+                details={"select_key": key, "sets_file": str(path)},
+                hint="Inspect spolia status --json and restore the saved selection.",
+            ) from exc
+
+        if "select_key" not in payload:
+            if full and not allow_legacy:
+                raise StageNotReady(
+                    "This older selection has no recorded full key.",
+                    details={"select_key": key, "sets_file": str(path)},
+                    hint=f"Use --select-key {path.parent.name} to identify this selection by its directory.",
+                )
+            return payload
+
+        recorded = payload["select_key"]
+        if (
+            not isinstance(recorded, str)
+            or not _FULL_KEY.fullmatch(recorded)
+            or short(recorded) != path.parent.name
+            or (full and recorded != key)
+        ):
+            raise StageNotReady(
+                "The stored selection key does not match the requested key or directory.",
+                details={
+                    "select_key": key,
+                    "stored_key": recorded,
+                    "sets_file": str(path),
+                },
+                hint="Use spolia select ls --json to find a saved selection key.",
+            )
+        return payload
 
     def report_dir(self, run_id: str) -> Path:
         return self.root / "reports" / run_id

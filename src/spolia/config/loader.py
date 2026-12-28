@@ -30,7 +30,6 @@ ENV_GLOBALS = {
     "SPOLIA_WORKDIR": "project.workdir",
     "SPOLIA_JOBS": "project.jobs",
     "SPOLIA_SEED": "project.seed",
-    "SPOLIA_VINA_BIN": "dock.vina_bin",
 }
 
 #: TOML section -> config attribute path, for env var naming.

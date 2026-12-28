@@ -27,7 +27,6 @@ _GROUPS = (
     "library",
     "receptor",
     "report",
-    "calibrate",
     "config",
     "subpockets",
 )

@@ -142,6 +142,8 @@ def resolve_library(cfg: SpoliaConfig) -> str:
 def dock_params_for(cfg: SpoliaConfig) -> dict[str, object]:
     params: dict[str, object] = {k: getattr(cfg.dock, k) for k in KEY_PARAMS}
     params["seed"] = cfg.project.seed
+    if cfg.dock.score_fn == "consensus":
+        params["consensus_version"] = 2  # every stored mode is rescored
     return params
 
 
@@ -189,7 +191,7 @@ def plan_docks(
 
     docks: list[PlannedDock] = []
     unprepared: list[str] = []
-    for entry in entries:
+    for entry in manifest_mod.work_entries(entries):
         lk = ligand_key(
             inchikey=entry.fragment_id, prep_params=lprep, tool_versions=tool_versions
         )

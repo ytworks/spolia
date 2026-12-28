@@ -42,10 +42,11 @@ spolia 0.1.0, envelope schema 1.
 | `INVALID_ARGUMENT` | 2 `USAGE` | no | Correct the value named in details.violations. Allowed ranges are in: spolia schema --json |
 | `LIBRARY_NOT_PREPARED` | 5 `PRECONDITION` | no | Run: spolia library prepare --library <name> --json  (list imported libraries with: spolia library ls --json) |
 | `LIBRARY_SOURCE_MISSING` | 4 `INPUT_DATA` | no | Ask the human for the path to a downloaded Enamine fragment SD file, then pass it as --input <path>. Enamine publishes its fragment libraries at https://enamine.net/fragments ; do NOT attempt to download it yourself -- fetching it unattended yields an HTML page saved as .sdf. Ask them: 'Which Enamine fragment SD file should I use, and where is it on this machine?' |
-| `NO_FEASIBLE_SET` | 7 `NO_RESULTS` | no | No set of --set-size poses satisfies the hard constraints; details.max_feasible_k is the largest that does. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size. |
+| `NO_FEASIBLE_SET` | 7 `NO_RESULTS` | no | No set of --set-size poses satisfies the hard constraints; when known, details.max_feasible_k gives the upper limit. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size. |
 | `NO_FRAGMENTS_KEPT` | 7 `NO_RESULTS` | no | Every input molecule was filtered out. details.filtered_out_by shows which rule removed how many. Relax that rule (e.g. --mw-max, --heavy-atoms-max) or pass --no-rule-of-three. |
 | `NO_MATCHING_POSES` | 7 `NO_RESULTS` | no | The filter matched no cached pose. Check the ids and the mode index against `spolia dock ls --json`; fragment_id is the standardized InChIKey, and --mode-index counts from 0. |
 | `NO_POSES_IN_POCKET` | 7 `NO_RESULTS` | no | No pose kept >=--min-in-pocket-frac of its heavy atoms inside the box. The box may be off-target or too small: ask the human to confirm the box center and size. |
+| `NO_SUBPOCKETS` | 7 `NO_RESULTS` | no | Ask the human to verify the box with spolia receptor ls --json. To supply regions explicitly, run spolia select run --subpockets file --subpockets-file <spheres.json> --json with voxel_coverage_weight set to zero. |
 | `PARTIAL_FAILURE` | 10 `PARTIAL` | yes | Item failures exceeded --max-failure-rate. Inspect them with `spolia dock ls --status failed --json`, then retry just those with `spolia dock run --resume --json`, or accept the result with --ignore-failures. |
 | `POSES_NOT_CACHED` | 5 `PRECONDITION` | no | Run: spolia dock run --json |
 | `RECEPTOR_AMBIGUOUS` | 5 `PRECONDITION` | no | More than one prepared receptor exists. Pass --receptor <name> using a name from details.available. |
@@ -82,7 +83,7 @@ Clear named caches. Expensive stages need --yes; use --dry-run to preview.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -108,7 +109,7 @@ Reclaim derived views, reports and logs. Never touches the pose cache.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -134,7 +135,7 @@ Show what each cache stage holds, and what is expensive to rebuild.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -159,7 +160,7 @@ Bring a workdir written by an older spolia up to the current format.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -184,7 +185,7 @@ Cache sizes plus database counts and the compute the pose cache represents.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -195,35 +196,6 @@ Cache sizes plus database counts and the compute the pose cache represents.
 | `--seed` | integer |  |  | Base random seed (default 42). |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
-| `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
-| `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
-| `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
-
-### `spolia calibrate run`
-
-Tune scoring weights and cutoffs to maximize pose recovery.
-
-| Option | Type | Default | Cache key | Help |
-|---|---|---|---|---|
-| `--benchmark` | string |  |  | JSON of known bound poses to score recovery against. |
-| `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
-| `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
-| `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
-| `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
-| `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
-| `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
-| `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
-| `--out` | string |  |  | Where to write calibration.json. |
-| `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
-| `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
-| `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
-| `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
-| `--seed` | integer |  |  | Base random seed (default 42). |
-| `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
-| `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
-| `--trials` | integer | `100` |  | Optuna trial budget. |
-| `--tune` | string |  |  | Parameter to tune (repeatable); defaults to the high-leverage set. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
@@ -241,7 +213,7 @@ Write spolia.toml from flags.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--library-sdf` | string |  |  | Path to a human-supplied Enamine fragment SD file. |
@@ -272,7 +244,7 @@ Print the fully resolved config with per-key provenance.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -297,7 +269,7 @@ Validate the config without side effects.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -321,9 +293,9 @@ Expand one record fully, so you need not stitch it from several listings.
 | `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
-| `--id` | string |  |  | Its identifier; for a set, its rank. |
+| `--id` | string |  |  | Use the rank for a set. For subpockets, use a selection key or latest by modification time. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -341,7 +313,7 @@ Expand one record fully, so you need not stitch it from several listings.
 
 ### `spolia dock export`
 
-Export docked poses as a bonded SDF.
+Export poses from the configured library and dock settings as a bonded SDF.
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
@@ -350,7 +322,7 @@ Export docked poses as a bonded SDF.
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--fragment-id` | string |  |  | Export this fragment's poses (repeatable). |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -370,7 +342,7 @@ Export docked poses as a bonded SDF.
 
 ### `spolia dock ls`
 
-List per-fragment docking results with ligand efficiency.
+List per-fragment results for the current library and docking parameters.
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
@@ -378,7 +350,7 @@ List per-fragment docking results with ligand efficiency.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--limit` | integer | `50` |  | Rows to return. |
@@ -389,8 +361,8 @@ List per-fragment docking results with ligand efficiency.
 | `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
 | `--seed` | integer |  |  | Base random seed (default 42). |
-| `--sort-by` | string (score/fragment-id/modes) | `score` |  | Sort order; 'score' is best intermolecular score first. |
-| `--status` | string (ok/failed) |  |  | Filter by outcome. |
+| `--sort-by` | string (score/fragment-id/modes) | `score` |  | Score orders by mode 0 intermolecular score, lowest first. |
+| `--status` | string (ok/failed) |  |  | Filter before counting and paging. Failed includes every non-ok outcome. |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
@@ -408,6 +380,7 @@ Long running: background it and poll with `spolia dock status --json`.
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
 | `--checkpoint-every` | integer |  |  | Progress checkpoint interval in ligands. |
+| `--compress-poses` | boolean |  |  | Use Zstandard for newly stored pose coordinates. |
 | `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--energy-range` | number |  | yes | Max kcal/mol above the best pose to retain. |
@@ -415,12 +388,13 @@ Long running: background it and poll with `spolia dock status --json`.
 | `--exhaustiveness` | integer |  | yes | Vina search effort. See docs/benchmarks.md for why 16. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` | yes | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--library` | string |  | yes | Library name to dock. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
 | `--max-failure-rate` | number |  |  | Exit 10 above this failure fraction. |
+| `--max-failures` | integer |  |  | Exit 10 above this many final failures (0 disables). |
 | `--max-fragments` | integer |  |  | Dock at most N fragments; 0 = all. |
 | `--min-rmsd` | number |  | yes | Minimum RMSD between retained poses. |
 | `--num-modes` | integer |  | yes | Poses to retain; 20 keeps alternative-site poses the default 9 discards. |
@@ -430,8 +404,9 @@ Long running: background it and poll with `spolia dock status --json`.
 | `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
 | `--receptor` | string |  | yes | Prepared receptor key or PDB path, when more than one exists. |
 | `--resume` | boolean |  |  | Skip fragments already docked with the same key. |
+| `--retries` | integer |  |  | Additional attempts per failed ligand. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
-| `--score-fn` | string (vina/vinardo/consensus) |  | yes | Scoring function; 'consensus' also records a Vinardo score per fragment. |
+| `--score-fn` | string (vina/vinardo/consensus) |  | yes | Consensus ranks fixed poses by the mean of their Vina and Vinardo quality percentiles. |
 | `--seed` | integer |  | yes | Base random seed (default 42). |
 | `--shard` | string |  |  | Dock shard I/N only, as a stable hash partition (e.g. 3/10). |
 | `--store-poses` | string (best/all/none) |  |  | How many poses to persist. |
@@ -452,7 +427,7 @@ Report docking progress, readable while a run is in flight.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -477,7 +452,7 @@ Check the environment: vina, chemistry deps, cores, disk, SQLite WAL.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -511,7 +486,7 @@ Standardize, filter and dedupe an input library into a SMILES manifest.
 | `--id-column` | string |  |  | CSV column holding the catalogue id. |
 | `--id-property` | string |  |  | SDF property holding the catalogue id. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--input` | string |  |  | Input SD/CSV/SMI file (repeatable). |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
@@ -552,7 +527,7 @@ List libraries imported into this workdir.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -586,18 +561,16 @@ Long running: background it and poll with `spolia dock status --json`.
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--forcefield` | string (mmff94/mmff94s/uff/none) |  | yes | Minimization force field. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` | yes | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--library` | string |  |  | Library name within the workdir. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
 | `--max-failure-rate` | number |  |  | Exit 10 above this failure fraction. |
 | `--merge-nonpolar-hydrogens` | boolean |  | yes | Merge non-polar hydrogens into their parent atom (Meeko). |
-| `--num-confs` | integer |  | yes | Conformers per ligand; Vina samples torsions itself. |
 | `--on-error` | string (skip/fail) |  |  | Skip a failing ligand or abort. |
 | `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
 | `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
-| `--prune-rms` | number |  | yes | RMS pruning threshold (only with --num-confs > 1). |
 | `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
 | `--rigid-macrocycles` | boolean |  | yes | Keep macrocycles rigid (Meeko). |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
@@ -619,7 +592,7 @@ List receptors prepared in this workdir.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -640,7 +613,7 @@ Convert a receptor PDB plus a box into a docking-ready PDBQT.
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
-| `--add-templates` | string |  |  | Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable). |
+| `--add-templates` | string |  | yes | Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable). |
 | `--altloc` | string (first/A/B/none) |  | yes | Alternate-location policy. |
 | `--center-x` | number |  | yes | Box center X. Ask the human; spolia never infers it. |
 | `--center-y` | number |  | yes | Box center Y. |
@@ -648,19 +621,19 @@ Convert a receptor PDB plus a box into a docking-ready PDBQT.
 | `--chain` | string |  | yes | Keep only this chain (repeatable). |
 | `--charge-model` | string (gasteiger/zero/read) |  | yes | Receptor partial-charge model. |
 | `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
-| `--delete-bad-res` | boolean |  |  | Drop every residue Meeko cannot template. Cannot help a mid-chain residue; prefer --delete-residue. |
-| `--delete-bad-res-outside-box` | number |  |  | Drop unmatched residues more than this many Angstrom outside the box, still failing on ones near it. |
+| `--delete-bad-res` | boolean |  | yes | Drop every residue Meeko cannot template. Cannot help a mid-chain residue; prefer --delete-residue. |
+| `--delete-bad-res-outside-box` | number |  | yes | Drop unmatched residues more than this many Angstrom outside the box, still failing on ones near it. |
 | `--delete-residue` | string |  | yes | Drop this residue, as CHAIN:RESNUM (repeatable). The only recovery that works for a mid-chain residue. |
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
-| `--flex-residue` | string |  | yes | Make this residue flexible, as CHAIN:RESNUM (repeatable). |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` | yes | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--keep-hetero` | string |  | yes | Retain this HETATM residue name, e.g. ZN (repeatable). |
 | `--keep-waters` | boolean |  | yes | Retain water molecules. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
+| `--model` | integer |  | yes | Receptor model number (1-based). |
 | `--name` | string |  |  | Label for this receptor. |
 | `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
 | `--pdb` | string |  | yes | Receptor PDB or mmCIF path. |
@@ -679,7 +652,7 @@ Convert a receptor PDB plus a box into a docking-ready PDBQT.
 
 ### `spolia report build`
 
-Build report artifacts from the latest (or a named) selection.
+Build reports for a named or current selection, warning on fallback to the latest.
 
 Requires: `sets_selected`
 
@@ -691,7 +664,7 @@ Requires: `sets_selected`
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--format` | string (json/md/csv/html/sdf/pdb-complex) |  |  | Output format (repeatable). json is the machine artifact. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--include-poses` | boolean |  |  | Write pose geometry for sdf/pdb-complex. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
@@ -702,7 +675,7 @@ Requires: `sets_selected`
 | `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
 | `--seed` | integer |  |  | Base random seed (default 42). |
-| `--select-key` | string |  |  | Report a specific selection run. |
+| `--select-key` | string |  |  | Use the 16-digit lowercase hex selection ID or its full blake2b: key (32 lowercase hex digits). Older selections support the short ID only. |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--title` | string |  |  | Report title. |
@@ -713,7 +686,7 @@ Requires: `sets_selected`
 
 ### `spolia run`
 
-Run the whole pipeline from a config file.
+Run six stages from a config file. Selection builds sub-pockets internally.
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
@@ -723,7 +696,7 @@ Run the whole pipeline from a config file.
 | `--force-stage` | string (library-import/library-prepare/receptor-prepare/dock/select/report) |  |  | Force one stage to ignore its cache. --force is never cascaded. |
 | `--from` | string (library-import/library-prepare/receptor-prepare/dock/select/report) | `library-import` |  | First stage to execute. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` | yes | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -753,7 +726,7 @@ Dump the machine-readable capability description of this CLI.
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--format` | string (json/markdown) | `json` |  | json\|markdown |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -770,7 +743,7 @@ Dump the machine-readable capability description of this CLI.
 
 ### `spolia select export`
 
-Export one fragment set for a viewer.
+Export a set from a named or current selection, warning on fallback to the latest.
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
@@ -779,7 +752,7 @@ Export one fragment set for a viewer.
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--format` | string (sdf/pdb-complex/pymol) | `sdf` |  | sdf for the fragments, pdb-complex with the receptor, pymol for a viewer script. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -790,7 +763,7 @@ Export one fragment set for a viewer.
 | `--rank` | integer | `1` |  | Which set to export, 1 = best. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
 | `--seed` | integer |  |  | Base random seed (default 42). |
-| `--select-key` | string |  |  | A specific selection run. |
+| `--select-key` | string |  |  | Use the 16-digit lowercase hex selection ID or its full blake2b: key (32 lowercase hex digits). Older selections support the short ID only. |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
@@ -807,7 +780,7 @@ List selection runs recorded in this workdir.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--limit` | integer | `25` |  | Selections to list. |
@@ -831,16 +804,16 @@ Requires: `poses_cached`, `subpockets_defined`
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
-| `--bruteforce-budget` | integer |  |  | Space size below which 'auto' searches exhaustively. |
+| `--bruteforce-budget` | integer |  | yes | Space size below which 'auto' searches exhaustively. |
 | `--clash-cutoff` | number |  | yes | Interpenetration distance in Angstrom. 3.0, not 4.0 -- see docs. |
 | `--clash-mode` | string (hard/soft) |  | yes | 'soft' lets a penalized overlap through when nothing else is feasible. |
-| `--compare` | boolean | `False` |  | Also run random search as a control and report the gap. |
+| `--compare` | boolean | `False` | yes | Compare TPE and random search on this shortlist and report the gap. |
 | `--config` | string |  |  | Config file (TOML or JSON). '-' reads JSON from stdin. |
-| `--diversity-jaccard` | number |  |  | Sets sharing more than this fraction of fragments are duplicates. |
+| `--diversity-jaccard` | number |  | yes | Sets sharing more than this fraction of fragments are duplicates. |
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` | yes | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--le-blend` | number |  | yes | 0 = raw affinity, 1 = pure ligand efficiency, 0.5 = default blend. |
@@ -849,29 +822,32 @@ Requires: `poses_cached`, `subpockets_defined`
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
 | `--max-affinity` | number |  | yes | Reject poses weaker than this. |
 | `--max-clashes` | integer |  | yes | Clashes above this are a hard conflict. |
-| `--max-linked-hac` | integer |  |  | Cap the implied linked size; 0 = off but always reported. |
-| `--max-poses-per-fragment` | integer |  | yes | Stops one fragment owning a sub-pocket bucket. |
+| `--max-linked-hac` | integer |  | yes | Cap the implied linked size; 0 = off but always reported. |
+| `--max-pockets` | integer |  | yes | Maximum receptor-derived sub-pockets (default 8). |
+| `--max-poses-per-fragment` | integer |  | yes | Maximum poses per fragment across the entire shortlist. |
 | `--merge-bonus` | number |  | yes | Per-pair merge reward (merge mode). |
+| `--min-blocked-rays` | integer |  | yes | Blocked directions required for cavity voxels (1-26, default 20). |
 | `--min-centroid-dist` | number |  | yes | Minimum pose centroid separation. |
 | `--min-in-pocket-frac` | number |  | yes | Minimum fraction of heavy atoms inside the box. |
 | `--mode` | string (link/merge) |  | yes | 'link' forbids overlap; 'merge' rewards interdigitating shells. |
+| `--n-startup-trials` | integer |  | yes | Initial random trials for the TPE sampler. |
 | `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
 | `--overlap-penalty` | number |  | yes | Soft clash weight. |
 | `--per-subpocket` | integer |  | yes | Poses kept per sub-pocket. Lower keeps exhaustive search reachable. |
 | `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
 | `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
-| `--sampler` | string (auto/bruteforce/tpe/nsga2/random) |  | yes | Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget. |
+| `--sampler` | string (auto/bruteforce/tpe/random) |  | yes | Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
 | `--seed` | integer |  | yes | Base random seed (default 42). |
-| `--set-size` | integer |  | yes | Fragments per set (3-5). Fixed by you, not optimized. |
+| `--set-size` | integer |  | yes | Fixed number of fragments per set (2-8). |
 | `--shortlist-size` | integer |  | yes | Hard cap on shortlist size. |
 | `--subpocket-exclusive` | boolean |  | yes | At most one fragment per sub-pocket. |
 | `--subpocket-weight` | number |  | yes | Distinct sub-pocket reward. |
 | `--subpockets` | string (receptor/poses/file) |  | yes | How sub-pockets are defined. 'receptor' avoids the circularity of 'poses'. |
-| `--subpockets-file` | string |  |  | JSON spheres for --subpockets file. |
+| `--subpockets-file` | string |  | yes | JSON spheres for --subpockets file. |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
-| `--top-k` | integer |  |  | Diverse sets to return; never just one. |
+| `--top-k` | integer |  | yes | Diverse sets to return; never just one. |
 | `--trials` | integer |  | yes | Trial budget for non-exhaustive samplers. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
 | `--voxel-spacing` | number |  | yes | Grid pitch in Angstrom. |
@@ -880,7 +856,7 @@ Requires: `poses_cached`, `subpockets_defined`
 
 ### `spolia select show`
 
-Show one fragment set in full.
+Show a set from a named or current selection, warning on fallback to the latest.
 
 | Option | Type | Default | Cache key | Help |
 |---|---|---|---|---|
@@ -888,7 +864,7 @@ Show one fragment set in full.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -898,7 +874,7 @@ Show one fragment set in full.
 | `--rank` | integer | `1` |  | Which set to show, 1 = best. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
 | `--seed` | integer |  |  | Base random seed (default 42). |
-| `--select-key` | string |  |  | A specific selection run. |
+| `--select-key` | string |  |  | Use the 16-digit lowercase hex selection ID or its full blake2b: key (32 lowercase hex digits). Older selections support the short ID only. |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
@@ -915,7 +891,7 @@ Report project state and the next valid command (read-only).
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
@@ -942,18 +918,23 @@ Requires: `receptor_prepared`
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` | yes | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |
+| `--max-pockets` | integer |  | yes | Maximum receptor-derived sub-pockets (default 8). |
+| `--min-blocked-rays` | integer |  | yes | Blocked directions required for cavity voxels (1-26, default 20). |
 | `--output` | string (auto/json/text) | `auto` |  | 'auto' emits JSON whenever stdout is not a TTY. |
 | `--pretty` | boolean | `False` |  | Indent the JSON envelope. |
 | `--quiet` | string | `0` |  | -q errors only on stderr, -qq silent. |
 | `--schema-version` | string | `1` |  | Pin the stdout envelope contract. |
 | `--seed` | integer |  |  | Base random seed (default 42). |
+| `--subpockets` | string (receptor/poses/file) |  | yes | Source of sub-pocket definitions. |
+| `--subpockets-file` | string |  | yes | User-supplied sphere definitions. |
 | `--text` | boolean | `False` |  | Force human-readable output (never parse this). |
 | `--timeout` | number |  |  | Whole-command wall clock in seconds; 0 = unlimited. |
 | `--verbose` | string | `0` |  | -v debug, -vv trace (stderr only). |
+| `--voxel-spacing` | number |  | yes | Grid spacing in Angstrom. |
 | `--workdir` | string |  |  | Project directory (default: $SPOLIA_WORKDIR, else '.'). |
 | `--yes` | boolean | `False` |  | Confirm a destructive action that would discard cache. |
 
@@ -967,7 +948,7 @@ Print spolia, contract and dependency versions.
 | `--dry-run` | boolean | `False` |  | Validate and plan; write nothing at all. |
 | `--force` | boolean | `False` |  | Ignore the cache for this command's stage only. |
 | `--ignore-failures` | boolean | `False` |  | Map exit 10 (PARTIAL) to 0. |
-| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
+| `--ignore-tool-versions` | boolean | `False` |  | Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning. |
 | `--jobs` | integer |  |  | Worker processes; 0 = auto (cgroup-aware). |
 | `--json` | boolean | `False` |  | Force one JSON envelope on stdout. |
 | `--log-format` | string (text/json) |  |  | Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json. |

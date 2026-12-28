@@ -264,7 +264,7 @@ class NoFeasibleSet(SpoliaError):
     exit_code = Exit.NO_RESULTS
     hint_template = (
         "No set of --set-size poses satisfies the hard constraints; "
-        "details.max_feasible_k is the largest that does. Lower --set-size to "
+        "when known, details.max_feasible_k gives the upper limit. Lower --set-size to "
         "that value, or relax with --clash-mode soft, --no-subpocket-exclusive, "
         "or a larger --shortlist-size."
     )
@@ -277,6 +277,17 @@ class NoMatchingPoses(SpoliaError):
         "The filter matched no cached pose. Check the ids and the mode index "
         "against `spolia dock ls --json`; fragment_id is the standardized "
         "InChIKey, and --mode-index counts from 0."
+    )
+
+
+class NoSubpockets(SpoliaError):
+    code = "NO_SUBPOCKETS"
+    exit_code = Exit.NO_RESULTS
+    hint_template = (
+        "Ask the human to verify the box with spolia receptor ls --json. "
+        "To supply regions explicitly, run spolia select run "
+        "--subpockets file --subpockets-file <spheres.json> --json "
+        "with voxel_coverage_weight set to zero."
     )
 
 

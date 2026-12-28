@@ -65,11 +65,11 @@ def body(ctx: Ctx) -> Envelope:
     problems: list[str] = []
 
     # --- docking backends ---
-    exe = vina_binary(ctx.config.dock.vina_bin)
+    exe = vina_binary()
     checks["vina"] = {
         "ok": bindings_available(),
         "binary_path": exe,
-        "binary_version": vina_binary_version(ctx.config.dock.vina_bin) if exe else None,
+        "binary_version": vina_binary_version() if exe else None,
         "bindings_importable": bindings_available(),
         "package_version": package_version("vina"),
         "configured_engine": ctx.config.dock.engine,

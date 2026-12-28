@@ -27,20 +27,19 @@ THREAD_PINS = {
 
 
 def affinity_cpus() -> int:
-    try:
+    if hasattr(os, "sched_getaffinity"):
         return max(1, len(os.sched_getaffinity(0)))
-    except AttributeError:  # pragma: no cover - non-Linux
-        return max(1, os.cpu_count() or 1)
+    return max(1, os.cpu_count() or 1)
 
 
 def cgroup_quota() -> float | None:
     """Effective CPU limit from cgroup v2 or v1, or ``None`` if unlimited."""
     try:
         if _CGROUP_V2.is_file():
-            quota, _, period = _CGROUP_V2.read_text().strip().partition(" ")
-            if quota == "max":
+            limit, _, period = _CGROUP_V2.read_text().strip().partition(" ")
+            if limit == "max":
                 return None
-            return max(1.0, int(quota) / int(period))
+            return max(1.0, int(limit) / int(period))
         if _CGROUP_V1_QUOTA.is_file() and _CGROUP_V1_PERIOD.is_file():
             quota = int(_CGROUP_V1_QUOTA.read_text().strip())
             if quota <= 0:

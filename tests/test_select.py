@@ -244,7 +244,7 @@ def test_tpe_never_beats_the_exhaustive_optimum() -> None:
     assert tpe.best.total <= exact.best.total + 1e-9
 
 
-@pytest.mark.parametrize("sampler", ["bruteforce", "tpe", "random", "nsga2"])
+@pytest.mark.parametrize("sampler", ["bruteforce", "tpe", "random"])
 def test_every_shipped_sampler_returns_feasible_sets(sampler: str) -> None:
     poses = _synthetic()
     scorer = _scorer(poses)
@@ -838,7 +838,7 @@ def test_editing_the_subpocket_file_reruns_selection(
             "--set-size",
             "2",
             "--per-subpocket",
-            "8",
+            "3",
             "--subpockets",
             "file",
             "--subpockets-file",

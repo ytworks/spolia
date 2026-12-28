@@ -3,9 +3,9 @@
 ``ProcessPoolExecutor`` is not usable here: Vina's C++ layer can abort a
 process outright (we have seen ``write_maps`` raise an uncaught ``file_error``
 that kills the interpreter), and a hard worker death takes a
-``ProcessPoolExecutor`` down with it. So the pool is explicit: workers
-announce the task they are starting, and if one dies the parent attributes the
-loss to exactly that ligand and spawns a replacement.
+``ProcessPoolExecutor`` down with it. So the pool is explicit: each worker
+gets a private pipe and one task at a time. If one dies the parent attributes
+the loss to exactly that ligand and spawns a replacement.
 
 Progress is checkpointed per ligand, so an abort, a timeout or a SIGTERM costs
 at most the ligands in flight.
@@ -13,13 +13,12 @@ at most the ligands in flight.
 
 from __future__ import annotations
 
-import contextlib
 import multiprocessing as mp
-import queue
 import time
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import asdict
-from typing import Any
+from dataclasses import dataclass, field
+from multiprocessing.connection import Connection, wait
 
 from spolia.docking.worker import DockResult, DockTask, WorkerConfig, worker_main
 
@@ -33,16 +32,24 @@ MAX_RESPAWNS_PER_WORKER = 3
 _POLL_S = 0.2
 
 
+@dataclass(slots=True)
 class _Worker:
-    __slots__ = ("current", "process", "ready", "spawned_at", "started_at", "task_q")
+    process: mp.process.BaseProcess
+    channel: Connection
+    started_at: float = field(default_factory=time.monotonic)
+    ready: bool = False
+    current: DockTask | None = None
+    attempt: int = 0
 
-    def __init__(self, process: mp.process.BaseProcess, task_q: Any) -> None:
-        self.process = process
-        self.task_q = task_q
-        self.current: DockTask | None = None
-        self.started_at: float = 0.0
-        self.spawned_at: float = time.monotonic()
-        self.ready: bool = False
+    def close(self, *, kill: bool = False) -> None:
+        if kill and self.process.is_alive():
+            self.process.kill()
+        self.channel.close()
+        self.process.join(timeout=5)
+        if self.process.is_alive():
+            self.process.kill()
+            self.process.join()
+        self.process.close()
 
 
 def run_pool(
@@ -51,173 +58,141 @@ def run_pool(
     *,
     jobs: int,
     timeout_per_dock: float = 300.0,
+    retries: int = 0,
+    check_deadline: Callable[[], None] | None = None,
     on_progress: Callable[[int, int, int], None] | None = None,
 ) -> Iterator[DockResult]:
-    """Dock every task, yielding results as they complete.
+    """Yield one terminal result per dock, after at most ``retries`` extra attempts.
 
-    Yields exactly one result per task: a worker that dies or exceeds
-    ``timeout_per_dock`` produces a failure result rather than vanishing.
+    The connection itself is the worker ID. A retiring worker takes its pipe
+    with it, so a late message cannot complete a replacement's task or corrupt
+    the stream used by other workers if the process dies during a send.
     """
     if not tasks:
         return
-
-    n_workers = max(1, min(jobs, len(tasks)))
-    ctx = mp.get_context("spawn")
-    result_q: Any = ctx.Queue()
-    cfg_dict = asdict(cfg)
-
-    pending = list(tasks)
-    workers: list[_Worker] = []
-    done = failed = respawns = 0
     total = len(tasks)
+    if len({task.dock_key for task in tasks}) != total:
+        raise ValueError("duplicate dock_key in docking plan")
+    n_workers = max(1, min(jobs, total))
+    ctx = mp.get_context("spawn")
+    pending = deque((task, 0) for task in tasks)
+    workers: dict[Connection, _Worker] = {}
+    finished: set[str] = set()
+    done = failed = respawns = 0
     max_respawns = MAX_RESPAWNS_PER_WORKER * n_workers
+    worker_errors: list[str] = []
 
-    def spawn() -> _Worker:
-        task_q: Any = ctx.Queue()
-        proc = ctx.Process(
-            target=worker_main, args=(cfg_dict, task_q, result_q), daemon=True
-        )
-        proc.start()
-        return _Worker(proc, task_q)
+    def spawn() -> None:
+        if check_deadline is not None:
+            check_deadline()
+        parent, child = ctx.Pipe()
+        proc = ctx.Process(target=worker_main, args=(cfg, child), daemon=True)
+        try:
+            proc.start()
+        finally:
+            child.close()
+        workers[parent] = _Worker(proc, parent)
 
-    def assign(w: _Worker) -> bool:
-        if not pending:
-            return False
-        task = pending.pop(0)
-        w.current = task
-        w.started_at = time.monotonic()
-        w.task_q.put(asdict(task))
-        return True
-
-    for _ in range(n_workers):
-        workers.append(spawn())
-
-    init_errors: list[str] = []
     try:
-        while done + failed < total:
-            # 1. Drain whatever the workers have said.
-            drained = False
-            while True:
-                try:
-                    kind, payload = result_q.get_nowait()
-                except queue.Empty:
-                    break
-                drained = True
-                if kind == "ready":
-                    for w in workers:
-                        if not w.ready and w.current is None:
-                            w.ready = True
-                            break
-                    continue
-                if kind == "init_failed":
-                    init_errors.append(str(payload))
-                    continue
-                if kind == "started":
-                    continue
-                if kind == "result":
-                    result: DockResult = payload
-                    for w in workers:
-                        if (
-                            w.current is not None
-                            and w.current.dock_key == result.dock_key
-                        ):
-                            w.current = None
-                            break
-                    if result.status == "ok":
-                        done += 1
+        for _ in range(n_workers):
+            spawn()
+        while len(finished) < total:
+            readable = set(wait(list(workers), timeout=_POLL_S))
+            for channel, w in list(workers.items()):
+                result: DockResult | None = None
+                error: str | None = None
+                timed_out = False
+                # Read queued results before checking timeouts. EOF is also
+                # readable, including when a native crash killed the worker.
+                if channel in readable or channel.poll():
+                    try:
+                        kind, attempt, payload = channel.recv()
+                    except (EOFError, OSError):
+                        error = f"worker disconnected (exit code {w.process.exitcode})"
                     else:
-                        failed += 1
-                    yield result
-                    if on_progress:
-                        on_progress(done, failed, total)
-
-            # 2. Keep every idle *ready* worker busy.
-            #
-            # Readiness is a gate, not decoration: a worker that is merely
-            # alive may still be initializing and about to die on a bad map
-            # prefix or a missing backend. Handing it a ligand first would
-            # report an environment problem as a per-ligand failure, and an
-            # agent would then retry those ligands forever.
-            for w in workers:
-                if w.current is None and w.ready and w.process.is_alive():
-                    assign(w)
-
-            # 3. Replace dead workers, attributing the loss to their ligand.
-            for i, w in enumerate(list(workers)):
-                if w.process.is_alive():
-                    continue
-                lost = w.current
-                exitcode = w.process.exitcode
-                if not w.ready:
-                    init_errors.append(
-                        f"a worker exited with code {exitcode} before reporting readiness"
-                    )
-                if lost is not None:
-                    failed += 1
-                    yield DockResult(
-                        fragment_id=lost.fragment_id,
-                        dock_key=lost.dock_key,
-                        status="fail_worker",
-                        wall_s=round(time.monotonic() - w.started_at, 3),
-                        seed=0,
-                        error=(
-                            f"the docking worker died (exit code {exitcode}) while "
-                            f"handling this ligand; Vina can abort a process in "
-                            f"its C++ layer"
-                        ),
-                    )
-                    if on_progress:
-                        on_progress(done, failed, total)
-                if pending or any(x.current is not None for x in workers):
-                    respawns += 1
-                    if respawns > max_respawns:
-                        _fail_systemic(init_errors, n_workers, respawns, done, failed)
-                    workers[i] = spawn()
+                        if kind == "ready":
+                            w.ready = True
+                        elif kind == "init_failed":
+                            error = str(payload)
+                        elif (
+                            kind == "result"
+                            and w.current is not None
+                            and attempt == w.attempt
+                            and payload.dock_key == w.current.dock_key
+                        ):
+                            result = payload
                 else:
-                    workers.pop(i)
+                    elapsed = time.monotonic() - w.started_at
+                    if not w.ready and elapsed > READY_TIMEOUT_S:
+                        error = f"worker initialization exceeded {READY_TIMEOUT_S}s"
+                    elif w.current is not None and elapsed > timeout_per_dock:
+                        timed_out = True
+                        error = f"exceeded --timeout-per-dock of {timeout_per_dock}s"
 
-            # 4. Enforce the per-ligand timeout.
-            now = time.monotonic()
-            for i, w in enumerate(list(workers)):
-                if w.current is None or now - w.started_at <= timeout_per_dock:
+                if error is not None:
+                    del workers[channel]
+                    worker_errors.append(error)
+                    if w.current is not None:
+                        result = DockResult(
+                            fragment_id=w.current.fragment_id,
+                            dock_key=w.current.dock_key,
+                            status="fail_timeout" if timed_out else "fail_worker",
+                            wall_s=round(time.monotonic() - w.started_at, 3),
+                            seed=w.current.seed,
+                            error=error,
+                        )
+                    w.close(kill=True)
+
+                if result is None or result.dock_key in finished:
                     continue
-                lost = w.current
-                w.process.kill()
-                w.process.join(timeout=5)
-                failed += 1
-                yield DockResult(
-                    fragment_id=lost.fragment_id,
-                    dock_key=lost.dock_key,
-                    status="fail_timeout",
-                    wall_s=round(now - w.started_at, 3),
-                    seed=0,
-                    error=f"exceeded --timeout-per-dock of {timeout_per_dock}s",
-                )
+                task, w.current = w.current, None
+                assert task is not None
+                if result.status != "ok" and w.attempt < retries:
+                    if check_deadline is not None:
+                        check_deadline()
+                    pending.append((task, w.attempt + 1))
+                    continue
+                finished.add(result.dock_key)
+                if result.status == "ok":
+                    done += 1
+                else:
+                    failed += 1
+                yield result
                 if on_progress:
                     on_progress(done, failed, total)
-                workers[i] = spawn()
 
-            # 5. No worker ever became usable: fail once with the shared
-            # cause rather than one failure per remaining ligand.
-            if not workers or (
-                done + failed == 0
-                and all(not w.ready for w in workers)
-                and all(
-                    time.monotonic() - w.spawned_at > READY_TIMEOUT_S for w in workers
-                )
-            ):
-                _fail_systemic(init_errors, n_workers, respawns, done, failed)
+            for channel, w in list(workers.items()):
+                if not pending or not w.ready or w.current is not None:
+                    continue
+                # Retryable failures never reach the caller. Check before
+                # assigning more work even if no terminal result was yielded.
+                if check_deadline is not None:
+                    check_deadline()
+                task, attempt = pending[0]
+                try:
+                    channel.send((attempt, task))
+                except OSError as exc:
+                    # Nothing was assigned. Keep the task for a healthy worker.
+                    worker_errors.append(str(exc))
+                    del workers[channel]
+                    w.close(kill=True)
+                    continue
+                pending.popleft()
+                w.current = task
+                w.attempt = attempt
+                w.started_at = time.monotonic()
 
-            if not drained:
-                time.sleep(_POLL_S)
+            # Startup failures, deaths and timeouts draw on one finite budget.
+            # After the limit, let surviving workers finish what they can.
+            target = min(n_workers, total - len(finished))
+            while len(workers) < target and respawns < max_respawns:
+                respawns += 1
+                spawn()
+            if not workers and pending:
+                _fail_systemic(worker_errors, n_workers, respawns, done, failed)
     finally:
-        for w in workers:
-            with contextlib.suppress(OSError, ValueError):
-                w.task_q.put(None)
-        for w in workers:
-            w.process.join(timeout=5)
-            if w.process.is_alive():
-                w.process.kill()
+        for w in workers.values():
+            w.close(kill=w.current is not None or not w.ready)
 
 
 def _fail_systemic(

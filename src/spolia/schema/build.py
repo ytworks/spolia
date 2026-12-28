@@ -61,6 +61,7 @@ STAGES: tuple[dict[str, Any], ...] = (
     {
         "name": "subpockets",
         "command": "subpockets build",
+        "implicit_in": "select",
         "requires": ["receptor_prepared"],
         "provides": ["subpockets_defined"],
         "idempotent": True,
@@ -112,10 +113,8 @@ _CACHE_KEY_OPTIONS: dict[str, frozenset[str]] = {
     ),
     "library prepare": frozenset(
         {
-            "num_confs",
             "etkdg_version",
             "embed_max_iters",
-            "prune_rms",
             "forcefield",
             "ff_max_iters",
             "add_hydrogens",
@@ -134,8 +133,9 @@ _CACHE_KEY_OPTIONS: dict[str, frozenset[str]] = {
             "model",
             "charge_model",
             "delete_residues",
-            "allow_bad_res",
-            "flex_residue",
+            "delete_bad_res",
+            "delete_bad_res_outside_box",
+            "add_templates",
             "center_x",
             "center_y",
             "center_z",
@@ -157,19 +157,35 @@ _CACHE_KEY_OPTIONS: dict[str, frozenset[str]] = {
             "seed",
         }
     ),
+    "subpockets build": frozenset(
+        {
+            "subpockets",
+            "subpockets_file",
+            "voxel_spacing",
+            "min_blocked_rays",
+            "max_pockets",
+        }
+    ),
     "select run": frozenset(
         {
             "set_size",
             "mode",
             "sampler",
-            "beam_width",
-            "exact",
+            "compare",
+            "n_startup_trials",
+            "bruteforce_budget",
+            "top_k",
+            "diversity_jaccard",
+            "max_linked_hac",
+            "subpockets_file",
             "trials",
             "shortlist_size",
             "per_subpocket",
             "max_poses_per_fragment",
             "subpockets",
             "voxel_spacing",
+            "min_blocked_rays",
+            "max_pockets",
             "seed",
             "le_blend",
             "heavy_atom_ref",
@@ -232,7 +248,19 @@ def _option_dict(cmd_path: str, param: click.Parameter) -> dict[str, Any] | None
         "required": bool(param.required),
         "repeatable": bool(getattr(param, "multiple", False)),
         "help": (getattr(param, "help", "") or "").strip(),
-        "affects_cache_key": (param.name or "") in cache_keys,
+        "affects_cache_key": (param.name or "") in cache_keys
+        or (
+            param.name == "ignore_tool_versions"
+            and cmd_path
+            in {
+                "library prepare",
+                "receptor prepare",
+                "dock run",
+                "select run",
+                "subpockets build",
+                "run",
+            }
+        ),
     }
     if env := getattr(param, "envvar", None):
         d["env"] = env if isinstance(env, str) else list(env)

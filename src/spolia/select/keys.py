@@ -13,10 +13,23 @@ Three callers need the same answer:
 
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-from spolia.config.models import SpoliaConfig
+from spolia.config.models import SelectConfig, SpoliaConfig
 from spolia.core.paths import Workdir
+
+if TYPE_CHECKING:
+    from spolia.docking.plan import DockPlan
+    from spolia.spheres import Spheres
+
+
+class ShortlistIdentity(NamedTuple):
+    key: str
+    n_poses: int
+    n_docks: int
+    plan: DockPlan
+    generations: dict[str, tuple[str | None, float]]
 
 
 def shortlist_identity(
@@ -26,24 +39,63 @@ def shortlist_identity(
     receptor_key: str,
     box_key: str,
     con: Any,
-) -> tuple[str, int, int, Any] | None:
-    """``(shortlist_key, n_poses, n_docks, plan)`` or None when nothing is in scope."""
+    plan: DockPlan | None = None,
+) -> ShortlistIdentity | None:
+    """Identify the stored portion of this plan within the caller's snapshot."""
     from spolia.core import db
     from spolia.core.hashing import digest
     from spolia.docking.plan import plan_docks
 
-    plan = plan_docks(cfg, wd, receptor_key=receptor_key, box_key=box_key)
-    scope = plan.dock_keys
-    n_poses = db.count_poses(
-        con, receptor_key=receptor_key, box_key=box_key, dock_keys=scope
+    if plan is None:
+        plan = plan_docks(cfg, wd, receptor_key=receptor_key, box_key=box_key)
+    modes = db.stored_modes(
+        con, receptor_key=receptor_key, box_key=box_key, dock_keys=plan.dock_keys
     )
-    if n_poses == 0:
+    if not modes:
         return None
-    n_docks = db.count_docks(
-        con, receptor_key=receptor_key, box_key=box_key, status="ok", dock_keys=scope
+    key = digest("poseset.v3", receptor_key, box_key, plan.identity(), modes)
+    generations = {dk: (run, created) for dk, _, run, created in modes}
+    return ShortlistIdentity(
+        key,
+        sum(1 + ids.count(",") for _, ids, _, _ in modes),
+        len(modes),
+        plan,
+        generations,
     )
-    key = digest("poseset.v1", receptor_key, box_key, n_poses, n_docks, plan.identity())
-    return key, n_poses, n_docks, plan
+
+
+def configured_spheres(cfg: SelectConfig) -> Spheres | None:
+    """Validate and hash the same bytes that will define the regions."""
+    from spolia.core.errors import InvalidArgument
+
+    if cfg.subpockets != "file":
+        return None
+    if not cfg.subpockets_file:
+        raise InvalidArgument(
+            "--subpockets file needs --subpockets-file <path>.",
+            details={"subpockets": cfg.subpockets},
+            hint=(
+                "Pass the sphere definitions with: spolia select run "
+                "--subpockets file --subpockets-file <path.json> --json"
+            ),
+        )
+    from spolia.spheres import read_spheres
+
+    try:
+        path = Path(cfg.subpockets_file).expanduser()
+    except RuntimeError as exc:
+        from spolia.core.errors import InputUnreadable
+
+        raise InputUnreadable(
+            "Cannot resolve the sub-pocket file path.",
+            details={"path": cfg.subpockets_file},
+        ) from exc
+    return read_spheres(path)
+
+
+def subpockets_file_digest(cfg: SelectConfig) -> str | None:
+    spheres = configured_spheres(cfg)
+    return spheres.digest if spheres is not None else None
 
 
 def select_key_for(
@@ -64,6 +116,9 @@ def select_key_for(
         mode=sel.mode,
         sampler=sel.sampler,
         sampler_params={
+            "selection_version": 4,
+            "compare": sel.compare,
+            "n_startup_trials": sel.n_startup_trials,
             "trials": sel.trials,
             "bruteforce_budget": sel.bruteforce_budget,
             "per_subpocket": sel.per_subpocket,
@@ -72,9 +127,13 @@ def select_key_for(
             "subpockets": sel.subpockets,
             "subpockets_digest": subpockets_digest,
             "voxel_spacing": sel.voxel_spacing,
+            "min_blocked_rays": sel.min_blocked_rays,
+            "max_pockets": sel.max_pockets if sel.subpockets == "receptor" else None,
             "top_k": sel.top_k,
             "diversity_jaccard": sel.diversity_jaccard,
         },
         seed=cfg.project.seed,
-        tool_versions={"optuna": package_version("optuna") or "unknown"},
+        tool_versions={}
+        if cfg.project.ignore_tool_versions
+        else {"optuna": package_version("optuna") or "unknown"},
     )

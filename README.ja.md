@@ -31,54 +31,42 @@ README は手法の説明です。
 
 ## 1 回の実行で得られるもの
 
-ランキングされたセット 1 件を、`report.json` に現れるかたちで（一部省略）:
+実測例の第 1 位は、異なる 3 領域を占め、空洞のボクセルの 64.07% を覆いました。
+3 フラグメントを連結した場合の推定重原子数は 36 で、lead-like の上限 25 を超えます。
+以下は `report.json` の抜粋です。
 
 ```json
 {
-  "score_per_fragment": 8.0848,
+  "score_per_fragment": 8.6325,
   "feasible": true,
   "fragments": [
-    {"smiles": "O=C(O)c1ccc(Cl)cc1",   "inter": -5.636, "ligand_efficiency": 0.5636, "subpocket": 1},
-    {"smiles": "c1ccc(-c2cc[nH]n2)cc1", "inter": -5.501, "ligand_efficiency": 0.5001, "subpocket": 1},
-    {"smiles": "c1ccc2ncccc2c1",        "inter": -6.905, "ligand_efficiency": 0.6905, "subpocket": 2}
+    {"smiles": "O=C(O)c1ccc(Cl)cc1", "inter": -5.738, "ligand_efficiency": 0.5738, "subpocket": 0},
+    {"smiles": "CC(C)(O)c1ccccc1", "inter": -5.229, "ligand_efficiency": 0.5229, "subpocket": 2},
+    {"smiles": "c1ccc2ncccc2c1", "inter": -7.031, "ligand_efficiency": 0.7031, "subpocket": 3}
   ],
-  "terms": {"quality_sum": 23.0545, "overlap_penalty": 0.8,
-            "subpocket_coverage": 1.0, "link_coverage": 0.5},
-  "geometry": {"clashes": 2, "min_centroid_dist": 7.241, "subpockets": [1, 1, 2]},
-  "implied_linked": {"heavy_atoms": 37, "approx_mw": 492.0, "lead_like_limit": 25,
+  "terms": {"quality_sum": 23.3974, "overlap_penalty": 0.0,
+            "subpocket_coverage": 1.0, "link_coverage": 1.0, "voxel_coverage": 0.6407},
+  "geometry": {"clashes": 2, "min_centroid_dist": 6.476, "subpockets": [0, 2, 3]},
+  "implied_linked": {"heavy_atoms": 36, "approx_mw": 479.0, "lead_like_limit": 25,
                      "exceeds_lead_like": true}
 }
 ```
 
-このレコードが考え方のすべてです。3 個のフラグメント、それぞれがどこに座るか、
-それぞれが何を寄与しているか、そして「これらを連結すると重原子 37 個の分子になる」
-という明示的な警告 — k=3 ですでに lead-like を超えています。
+**2026-12-28 にローカルの Linux コンテナで実測**しました。`docker/smoke.json` の
+1IEP ポケットとボックス、`fixtures/library/fragments40.smi` を使い、
+`exhaustiveness = 16`、`set_size = 3`、`per_subpocket = 8`、シード 42 に設定しました。
 
-**2026-12-10 時点の実測値**。`main` の `4f90aff`、128 コアのホストにソースから
-インストールした環境で、`fixtures/library/fragments40.smi` を
-`fixtures/receptor/pocket.pdb`（1,154 原子の 1IEP ポケット）へ、`set_size = 3`、
-他はすべて既定値でドッキングしたものです。
+| 処理 | 結果 |
+|---|---|
+| 読み込みと準備 | 40 件中 10 件を除外し、異なる 30 分子を準備。受容体は 1,154 原子 |
+| ドッキング | Vina の 598 ポーズを保存。失敗は 0 件 |
+| 候補選別 | `max_affinity` で 93 件を除外。5 領域中 4 領域の候補 31 件と未割り当て 2 件を合わせて 33 件を選別 |
+| 探索 | 異なる 2,607 通りを評価。制約違反 2,261 件、修復 0 件。多様な 30 セットを保持 |
+| レポート | 上位 10 セットを JSON、Markdown、HTML で出力 |
 
-| ステージ | 結果 | 時間 |
-|---|---|---|
-| `library import` | 40 件読み込み → **30 件採用**（10 件を除外: 重原子数の下限で 5、TPSA で 3、logP で 1、元素で 1。パース失敗 0、重複 0） | 0.1 秒 |
-| `library prepare` | 30 リガンドを 3D 化し PDBQT 出力、失敗 0 | 0.5 秒 |
-| `receptor prepare` | 1,154 原子 | 1.0 秒 |
-| `dock run` | 30 フラグメント → **594 ポーズ**、失敗 0、30 ワーカーで 5.7 リガンド/秒（うち 2.5 秒はアフィニティマップの計算: 20 ファイル、ワーカーあたり 29 MiB 常駐） | 13 秒 |
-| `subpockets build` | レセプターから **サブポケット 5 個**、うち **ショートリストのポーズを含むのは 2 個** | — |
-| `select run` | 594 ポーズ → `max_affinity` で 71 件却下 → **32 件をショートリスト**。符号化された空間は **4,960 点**で網羅探索（`optimality: proven`）、4,960 試行のうち 4,913 が実行不能解、**多様性フィルタ後 19 セット**を保持 | 61 秒 |
-| `report build` | 上位 10 セットを `json` + `md` + `html` で出力 | 0.3 秒 |
-
-**全体で 76 秒、ピーク RSS 471 MiB。** 時間の配分に注目してください。30 フラグメントの
-ドッキングが 13 秒、4,960 点に対する最適性の証明が 61 秒です。Stage B が安いのは
-**再ドッキングと比べて**であり、絶対的に安いわけではありません。
-
-この実行では警告が 1 つ出ます。読み飛ばさずに読む価値のある警告です。
-`FEWER_SUBPOCKETS_THAN_SET_SIZE` — サブポケット 5 個のうちショートリストのポーズを
-含むものが 2 個しかないのに `--set-size` が 3 であるため、排他性を強制できず、
-2 個のフラグメントがサブポケット 1 を共有しています（上の `"subpockets": [1, 1, 2]`
-がそれです）。小さなフィクスチャではこれは欠陥ではなく正しい挙動です。実際の
-ターゲットでは、`--set-size` を下げるか、自前の領域を与えるべきというシグナルです。
+初回のドッキングまでが 125.2 秒、キャッシュを再利用した 2 回目のレポート出力までが
+2.3 秒でした。コンテナの起動時間と並行テストの負荷を含みます。これは 1 つの
+ポケットでの動作確認で、予測精度は評価していません。
 
 ## インストール
 
@@ -201,16 +189,35 @@ spolia run --config spolia.toml --json
                                                     receptor-plus-fragments PDB
 ```
 
-**Stage A** は各フラグメントを一度だけドッキングし、全ポーズをキャッシュします。
-ここが高コストな部分で、実行は一度だけです。**Stage B** はキャッシュ済みのポーズから
-最良の k-フラグメントセットを選びます。再ドッキングは行わないため、スコアの重みや
-`--set-size` を変えた再実行はポーズキャッシュに触りません — 上記フィクスチャでは
-61 秒で、二度と繰り返す必要のないドッキング 13 秒に対する値です。実ライブラリでは、
-この取引は「時間」に対する「分」になります。
+**Stage A** は分子ごとにポーズを保存します。`dedupe_by = "none"` のときは
+同一分子の各行に元の ID を保持し、準備とドッキングを 1 回にまとめます。
+リガンドごとにシードを固定した Vina に計算済みマップを読み込みます。
+consensus 用の Vinardo はワーカー内で再利用します。新しい座標は既定で
+Zstandard 圧縮します。既存の非圧縮データも読み取れ、スキーマ v1 は
+書き込み時または `spolia cache migrate` で更新されます。
 
-選択は **2 つの** 独立した前提に依存します。これが直線ではなく DAG である理由です。
-ポーズキャッシュと、サブポケット分解です。どちらも単独で実行・確認できるステージから
-得られます。
+**Stage B** は保存済みポーズを再利用します。選択とエクスポートには
+ドッキング時と同じ設定を指定してください。
+
+**コンセンサス採点**では、`--score-fn consensus` を指定すると、Stage A で保存する
+Vina の全ポーズを座標を固定したまま Vinardo で再採点します。Stage B では両スコアが
+有限であることを確認し、どちらかの分子間項が正のポーズを除外します。
+`max_affinity` は Vina の値に、`min_in_pocket_frac` はポーズに適用します。
+重複の除去や候補選別を始める前に、条件を満たす全ポーズのリガンド効率を加味した
+品質をエンジンごとに順位付けします。最低を 0、最高を 1 とし、同点には平均順位、
+対象が 1 件のときは 0.5 を割り当てます。両者の平均をセット採点まで維持します
+（`quality_method = "mean_percentile_rank"`）。
+
+この品質は対象集団内での相対値です。範囲が 0〜1 になるため、重みが同じでも
+他の評価項目の影響が変わります。リガンド効率は `vina_ligand_efficiency` と
+`vinardo_ligand_efficiency` に分け、`ligand_efficiency` は `null` とします。
+各ポーズの両スコアが保存済みなら、既存のドッキング結果を再利用できます。
+
+フラグメント単位の集計では、`best_inter` と `best_vina_ligand_efficiency` は
+Vina の総スコアが最良のモード 0 を使います。`best_vinardo` と
+`best_vinardo_ligand_efficiency` は再採点した全モードのうち Vinardo の分子間項が
+最小のものを使います。両者のポーズは異なる場合があります。同一ポーズの値を
+比較するには `describe --object dock` を使います。
 
 ## セットの選び方
 
@@ -218,53 +225,65 @@ k 個のポーズからなるセット `S` のスコア。報告されるのは 
 
 ```
 F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand efficiency
-     − w_c · Σᵢ<ⱼ Φ(i,j)           overlap, normalized by the smaller fragment
+     − w_c · Σᵢ<ⱼ Φ(i,j)           soft overlap, normalized by the smaller fragment
      + w_s · C_sub(S)              distinct sub-pockets occupied
      + w_l · C_link(S)             connectivity of the bridgeability graph
      + w_m · Σᵢ<ⱼ [contacts ≥ t]   merge mode only
-     + w_v · V(S)                  voxel union — computed and reported, weight 0
+     + w_v · V(S)                  fraction of cavity voxels covered, default weight 0
 ```
 
-このうち 2 項が設計の大半を担っています。**bridgeability（架橋可能性）** は、2 つの
-フラグメントが 3〜6 Å 離れているかだけでなく、最も近い重原子どうしを結ぶ直線経路が
-レセプターに遮られていないかを問います。これは多くのツールが省略する遮蔽チェックで
-あり、リンカーを物理的に作れるかどうかを決めるものです。**ボクセル被覆** は計算され、
-報告され、しかし意図的に重み 0 が与えられています。非重複制約の下では和集合は単純和に
-一致するため、これを最適化すると「最も大きいフラグメントを選ぶ」に退化し、リガンド
-効率による正規化と衝突します。
+**幾何判定**では、重原子間が 3〜6 Å で線分の内部を受容体が遮らない組を 1 つでも
+見つけると架橋可能とします。合成可能性までは保証しません。衝突の hard モードは
+許容数を超えた組を除外します。重なりの減点は soft モードに限ります。
 
-サブポケットは 3 つの経路のいずれかで決まります。既定の `receptor` はボックスを
-ボクセル化し、空き空間を収縮させ、連結成分を取り、幅が約 6 Å を超えるローブを
-分割します — スコア関数から独立しています。`poses` は代わりにポーズのホットスポットを
-クラスタリングしますが、これは**構造的に循環論法**です。ホットスポットは、まさに
-最適化しようとしているそのスコア関数から来ているからです。spolia はそのことを自身の
-出力に記録します。`file` はあなたが与えた球を使います。
+**サブポケット**の既定経路 `receptor` では、26 方向のうち 20 方向以上が
+遮られた空きボクセルを対象とします。浅いポケットでは `--min-blocked-rays` を下げ、
+`spolia subpockets build` で領域を確認できます。連結した空洞を 6 近傍の経路に
+沿って分割し、残した全ボクセルをいずれか 1 領域に割り当てます。各領域は
+20 ボクセル以上で、同じ空洞の領域間は中心距離を 4.5 Å 以上に保ちます。
+ポーズの重心が空洞内にあればそのボクセルのラベルを使い、外側なら 3 Å 以内の
+最寄りの中心を使います。独立した空洞の数が `--max-pockets`（既定 8）を超えた
+場合は上限を増やしてください。この場合と空洞がない場合、受容体経路の選択は
+終了コード 7 を返します。
 
-**Optuna が唯一の最適化器です。** そのため、避けられない問いが 1 つ生まれます。
-その答えが良いものだと、どうして分かるのか。方法は 2 つあり、spolia はどちらで
-得られた答えなのかを常に報告します。
+`poses` はスコアに依存するホットスポットを、`file` は指定した球を使います。
+領域被覆率はセット内の異なるラベル数を k と検出領域数の小さい方で割った値です。
+排他制約の可否には候補がある領域数を使います。ボクセル被覆率は受容体の空洞全体を
+分母とし、重みが 0 でも計算します。空洞がないとき、別の経路では警告と `null` を
+返します。重みが正の場合は空洞が必要です。
+`subpockets build` が案内する次のコマンドは、キャッシュを再利用した場合も
+設定したセットサイズ、経路、球ファイル、該当する格子設定を引き継ぎます。
 
-**符号化された空間が十分小さければ、網羅的に列挙されます。そしてそれを可能にして
-いるのは符号化です。** サブポケットの割り当ては Optuna の外側で列挙され、ポーズの
-選択は意図的に空間から外され、置換対称性は除去され、各領域について上位
-`--per-subpocket` ポーズだけが考慮されます。上記のフィクスチャ実行では 4,960 点に
-収まり、既定の `--bruteforce-budget` である 150,000 の十分内側だったため、
-`--sampler auto` は Optuna の `BruteForceSampler` を選び、`optimality: proven` を
-報告しました。そこで実際に働いているのは符号化と網羅探索であり、巧妙なサンプラーでは
-ありません。
+**探索**では候補選別を一巡するごとに、先頭の領域を順送りにします。未割り当てのポーズは
+各周の最後に選び、上限は領域ごとの枠の半分（切り捨て、最低 1 件）です。
+分子ごとの上限は全領域と未割り当ての候補で共有します。
+`--sampler auto` は組み合わせ数が `--bruteforce-budget`（既定
+150,000）以内なら全探索し、各点を Optuna に記録します。制約違反を含む異なる
+全点の評価が完了した場合のみ `optimality: proven` を返します。証明の範囲は
+**候補リスト内**です。予算を超えると TPE を使い `not_proven` を返します。
+`--compare` は主探索の設定にかかわらず、同じ試行数で TPE とランダム探索を比較します。
+探索終盤の改善やランダム探索との同点についての警告も確認してください。
 
-**収まらない場合は `optimality: not_proven` と、そう述べる警告が返ります。** この問題
-形状では、計測したサイズにおいて、TPE はランダム探索と*同一の*スコアでした。
-そのため `--compare` が対照としてランダム探索を実行し、サンプラーが予算に見合って
-いないときに警告します。3 つめの警告は、最良セットが試行の最後の 10 分の 1 で初めて
-現れたとき、つまり打ち切り時点でまだ探索が改善中だったときに出ます。3 つとも終了
-コードは 0 なので、終了コードを信じるのではなく `warnings[]` を読む必要があります。
+Python API で Optuna の試行を永続化した場合、再開時に完了済みの試行を再現し、
+スコアを検証してサンプラーの状態を復元します。サンプラー、シード、初期試行数、
+Optuna のバージョン、選択入力が一致する必要があります。旧形式の履歴や互換性の
+ない履歴がある場合は新しい study を使います。保存済みポーズは再利用できます。
 
-証明された最適性は、**ショートリスト内での最適性であり、ライブラリ内での最適性では
-ありません**。上記フィクスチャでは、ドッキングした 594 ポーズのうち 32 ポーズが
-ショートリストでした — 占有サブポケットあたり 16、1 フラグメントあたり最大 3 で、
-`max_affinity` より弱い 71 件を却下した後の数です。どのレポートも、探索した
-ショートリストを明記します。
+**一覧と出力**では、`dock ls` と `dock export` は現設定のライブラリとドッキング条件に
+合う全シャードの結果を対象にします。`dock ls` はステータスで絞ってから総件数を数え、
+指定ページを返します。既定では `best_inter` の昇順です。
+
+`select show`、`select export`、`report build` の `--select-key` は小文字の
+16 進数 16 桁の短縮 ID または `blake2b:` に続く小文字の 16 進数 32 桁の完全キーを
+受け付けます。指定したキーが一致しなければエラーになります。完全キーが記録されて
+いない旧形式の結果には短縮 ID を使います。キーの省略時と `describe --object set`
+では現設定の結果を探し、該当する結果がなければ警告を出して最新の保存結果を使います。
+実際のキーは `result.select_key` で確認できます。
+`describe --object subpockets --id latest` は更新日時が最新の領域ファイルを選びます。
+
+`report build --dry-run` は `report.manifest.json` を含む出力予定を返します。
+`--no-include-poses` により出力対象がなくなる場合、プレビューと本実行は
+どちらもファイルを書き込まずに終了コード 7 を返します。
 
 ## この既定値の理由
 
@@ -289,9 +308,11 @@ F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand effic
 
 ## 科学的な注意点
 
-以下は実装の限界ではなく**手法そのものの限界**であり、5 項目すべてがあらゆるレポート
-形式に繰り返し出力されます。
+JSON、Markdown、HTML の各レポートにも注意点を記載します。
 
+- **プロトン化状態に注意してください。** 既定では読み込み時に中性化し、生理的 pH
+  でのプロトン化状態は予測しません。指定した電荷を維持する場合は目的の化学種を
+  用意し、`--no-neutralize` を指定してください。
 - **セットスコアは予測された結合親和性ではありません。** Vina のスコアは別々の
   リガンドにわたって加算的ではありません。各スコアがすでに自身の脱溶媒和項と埋没
   表面積項を含んでいるため、足し合わせると二重計上になります。スコアは候補となる
@@ -311,7 +332,7 @@ F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand effic
   仮定する中央値のフラグメントサイズ（重原子 16 個）では、k 個のフラグメントを
   3 原子リンカーで連結すると重原子は `16k + 3(k−1)` 個になります。k=3 で 54、
   k=5 で 92（MW 約 1220）で、lead-like の上限 25 に対する数字です。上記フィクスチャの
-  最良セットは重原子 37 個を含意します。どのレポートもこれを出力します。セットは
+  第 1 位は推定重原子数 36 です。どのレポートもこれを出力します。セットは
   「相補的なサブポケットの仮説と成長ベクトルの地図」として読んでください。
 - **レセプターは剛体です。** したがって「どのサブポケットが存在するか」は、あなたが
   与えたその 1 つのコンフォマーの性質です。
@@ -323,7 +344,7 @@ F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand effic
 
 ## コマンド
 
-7 グループ 30 コマンドです。うち 7 つがパイプラインを前進させ、それが DAG の全体です。
+パイプラインを実行・確認する 7 コマンドを示します。
 
 | コマンド | 内容 | 必要 | 提供 |
 |---|---|---|---|
@@ -335,11 +356,10 @@ F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand effic
 | `select run` | キャッシュ済みポーズから最良の k-フラグメントセットを見つける | `poses_cached`, `subpockets_defined` | `sets_selected` |
 | `report build` | 選択結果からレポート成果物を構築する | `sets_selected` | `report_built` |
 
-⏳ = 長時間実行。バックグラウンドに回してポーリングしてください。`spolia run` は
-設定ファイルからこの 7 つを連鎖させ、`spolia status` が次に何を実行すべきかを
-教えます。そのため手で個別に叩くことはほとんどありません。
-
-残りの 23 コマンドは、確認・エクスポート・調整・掃除を行います。
+⏳ は長時間かかるコマンドです。`spolia run` は **6 ステージ**を実行します。
+サブポケットは選択の中で計算します。`spolia subpockets build` は任意の確認用
+コマンドです。`poses` 経路では保存済みポーズも必要です。次に実行すべきコマンドは
+`spolia status` で確認できます。
 
 | グループ | 動詞 | 用途 |
 |---|---|---|
@@ -350,7 +370,6 @@ F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand effic
 | `dock` | `status`, `ls`, `export` | 実行中の進捗 / フラグメントごとの結果とリガンド効率 / 上位ポーズを結合情報付き SDF で出力 |
 | `select` | `ls`, `show`, `export` | 選択実行の一覧 / 1 セットの全体 / 1 セットを SDF・レセプター＋フラグメント複合体・PyMOL スクリプトで出力 |
 | `cache` | `ls`, `stats`, `gc`, `clear`, `migrate` | 各ステージの中身 / サイズとポーズキャッシュが表す計算量 / 派生物の回収 / 指定ステージの消去 / 古い workdir の移行 |
-| `calibrate` | `run` | 参照ポーズに対してスコアの重みを調整する（評価指標はスコアではなくポーズ再現率） |
 
 複数の `ls` の結果からレコードを組み立てるのではなく、
 `spolia describe --object {fragment,receptor,dock,set,run,subpockets} --id <id>`
@@ -361,6 +380,23 @@ F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand effic
 パースしないでください。
 
 ## 設定
+
+PDB または mmCIF からファイル内の順番でモデル（1 始まり）と対象鎖を選べます。
+出力する鎖 ID は PDB の 1 文字に収めます。水とその他のヘテロ残基は既定で除外し、
+`keep_waters` や `keep_hetero` で残せます。代替位置は `first` で残基ごとに先頭を選び、
+`none` で共通原子だけを残します。剛体の受容体、リガンドごとに 1 つの
+コンフォマー、固定のセットサイズに対応します。
+
+旧設定を使う場合は、`[library.prepare]` の `num_confs`（旧テンプレートの
+`num_confs = 1` を含む）と `prune_rms`、`[receptor]` の `flex_residue`、
+`[select]` の `set_size_max`、`[dock]` の `vina_bin` を削除してください。
+`doctor` は `PATH` 上の Vina を確認します。`SPOLIA_VINA_BIN` の指定も不要です。
+準備済みの剛体受容体とリガンドのキャッシュキーは維持されます。
+試験的な `calibrate` コマンドは v0.1 の対象から外しました。既存の出力ファイルは残ります。
+
+`dock.retries` は初回失敗後の追加試行回数です。`dock.max_failures = 0` で失敗件数の
+上限を無効にしても、失敗率やエラー時の設定は有効です。`select.n_startup_trials` は
+TPE の初期ランダム試行数を指定します。
 
 `spolia config init` は、自分自身を説明する `spolia.toml` を書き出します。生成される
 ものから抜粋します（コメントはツールが英語で出力するものをそのまま示します）。
@@ -389,7 +425,9 @@ energy_range = 5.0        # not Vina's default 3.0
 [select]
 set_size = 3
 sampler = "auto"          # exhaustive when the space fits, else TPE
-per_subpocket = 16        # keeps the space inside --bruteforce-budget
+per_subpocket = 16        # lower to reduce the search space
+min_blocked_rays = 20     # out of 26 directions, lower for shallower cavities
+max_pockets = 8           # upper bound for receptor-derived regions
 top_k = 30                # never a single winning set
 
 [select.score]
@@ -405,7 +443,12 @@ voxel_coverage_weight = 0.0   # reported, not optimized -- see docs
 `spolia schema --json` の各オプションは `affects_cache_key` を持ちます。これが true の
 オプションを変更するとキャッシュ済みの作業が無効になり、`dock run` では数時間の
 再ドッキングを意味することがあります。Stage B のオプション — スコアの重み、
-`--set-size`、`--mode`、`--sampler` — は意図的にドッキングキャッシュに影響しません。
+`--set-size`、`--mode`、`--sampler`、`--compare` — はドッキングキャッシュに影響しません。
+
+選択結果には受容体、ボックス、参照する各ドックの実行 ID と更新時刻を記録します。
+再ドックでポーズが置き換わった場合や、旧形式の結果にこの記録がない場合も、
+数値レポートは警告付きで参照できます。構造を出力するには、対象の設定で
+`spolia select run --json` を実行し、保存済みのポーズから再選択してください。
 
 ## エージェントから spolia を駆動する
 
@@ -475,8 +518,7 @@ v0.1.0 の時点では、この 2 つは同じ問いです。したがってこ�
 （`test_dry_run_purity.py`）、内部エラーを返す経路は存在せず
 （`test_no_internal_errors.py`）、`status` のループは停止し
 （`test_status_loop.py`）、生成ドキュメントはコードから乖離できません
-（`test_schema_drift.py` と必須の CI ゲート）。テスト関数 318 個、パラメトリック展開後
-777 ケース、Python 3.11 / 3.12 / 3.13 で実行し、`src/spolia/{cli,core,config}` に
+（`test_schema_drift.py` と必須の CI ゲート）。CI は Python 3.11 / 3.12 / 3.13 で実行し、`src/spolia/{cli,core,config}` に
 カバレッジの下限を強制しています。mypy は advisory 実行です。
 
 パッチを送る場合は:

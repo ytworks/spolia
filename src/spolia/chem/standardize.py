@@ -23,14 +23,14 @@ def require_rdkit() -> Any:
     try:
         from rdkit import (
             Chem,
-            RDLogger,
+            rdBase,
         )
     except ImportError as exc:  # pragma: no cover - exercised by hand
         raise DependencyMissing(
             "RDKit is required for chemistry operations but is not installed.",
             details={"package": "rdkit", "extra": "chem"},
         ) from exc
-    RDLogger.DisableLog("rdApp.*")
+    rdBase.DisableLog("rdApp.*")
     return Chem
 
 

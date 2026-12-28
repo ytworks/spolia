@@ -13,6 +13,7 @@ def body(ctx: Ctx) -> Envelope:
         ctx.workdir,
         ctx.config,
         config_path=str(ctx.config_path) if ctx.config_path else None,
+        preview=ctx.dry_run,
     )
     env.result = payload
     for step in payload["next_commands"]:

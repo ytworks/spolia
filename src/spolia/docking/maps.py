@@ -1,11 +1,8 @@
 """Affinity map precomputation.
 
-Vina maps depend only on the receptor and the box, not on ligand atom types, so
-they are computed once in the parent and loaded by every worker. Measured on
-the fixture box: 2.9s to compute and write 20 files / 29 MiB, 0.57s to load.
-
-The saving is per *worker*, but the real value is that every pose is then
-scored against byte-identical maps, which is a reproducibility property.
+The parent builds one map set per receptor, box and scoring function. Every
+seeded docking engine loads the same bytes. Measured on the fixture box:
+2.9s to compute and write 20 files / 29 MiB, 0.57s per load.
 """
 
 from __future__ import annotations

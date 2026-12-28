@@ -19,6 +19,11 @@ from spolia.core.envelope import Envelope, Status
 from spolia.core.errors import IncompleteCommand
 from spolia.core.exitcodes import Exit
 
+_SELECT_KEY_HELP = (
+    "Use the 16-digit lowercase hex selection ID or its full blake2b: key "
+    "(32 lowercase hex digits). Older selections support the short ID only."
+)
+
 #: Pipeline stages, in dependency order. Mirrors spolia.cli.run_cmd.STAGES,
 #: declared here so the CLI surface does not import the stage bodies at
 #: startup.
@@ -245,47 +250,6 @@ def config_validate() -> None:
     run_command(click.get_current_context(), "config validate", validate_body)
 
 
-calibrate_app = _app(
-    help="Tune spolia's own parameters against reference poses, with Optuna.",
-    cls=_GroupRequiringVerb,
-)
-app.add_typer(calibrate_app, name="calibrate")
-
-
-@calibrate_app.command("run")
-def calibrate_run(
-    benchmark: str = typer.Option(
-        None, "--benchmark", help="JSON of known bound poses to score recovery against."
-    ),
-    trials: int = typer.Option(100, "--trials", help="Optuna trial budget."),
-    tune: list[str] = typer.Option(
-        None,
-        "--tune",
-        help="Parameter to tune (repeatable); defaults to the high-leverage set.",
-    ),
-    out: str = typer.Option(None, "--out", help="Where to write calibration.json."),
-) -> None:
-    """Tune scoring weights and cutoffs to maximize pose recovery.
-
-    The objective is recovery of known poses, not the set score: tuning the
-    weights to maximize the score they define would be circular. No re-docking
-    is needed, so a calibration run costs seconds per trial.
-    """
-    from spolia.cli.calibrate_cmd import run_body
-
-    run_command(
-        click.get_current_context(),
-        "calibrate run",
-        lambda ctx: run_body(
-            ctx,
-            benchmark_path=benchmark,
-            trials=trials,
-            tune=list(tune or []),
-            out=out,
-        ),
-    )
-
-
 report_app = _app(
     help="Turn a selection into shareable report artifacts.",
     cls=_GroupRequiringVerb,
@@ -305,9 +269,7 @@ def report_build(
         None, "--out", help="Output directory; defaults to reports/<run_id>."
     ),
     top_k: int = typer.Option(None, "--top-k", help="Sets to include."),
-    select_key: str = typer.Option(
-        None, "--select-key", help="Report a specific selection run."
-    ),
+    select_key: str = typer.Option(None, "--select-key", help=_SELECT_KEY_HELP),
     title: str = typer.Option(None, "--title", help="Report title."),
     include_poses: bool = typer.Option(
         None,
@@ -320,25 +282,25 @@ def report_build(
         help="Embed 2D structures in the HTML report.",
     ),
 ) -> None:
-    """Build report artifacts from the latest (or a named) selection."""
+    """Build reports for a named or current selection, warning on fallback to the latest."""
     from spolia.cli.report_cmd import build_body
 
-    def body(ctx: object) -> object:
+    def body(ctx: Ctx) -> Envelope:
         return build_body(
-            ctx,  # type: ignore[arg-type]
+            ctx,
             formats=list(format_ or []),
             out_dir=out,
             top_k=top_k,
             select_key=select_key,
             title=title,
-            include_poses=True if include_poses is None else include_poses,
-            embed_images=True if embed_images is None else embed_images,
+            include_poses=ctx.config.report.include_poses,
+            embed_images=ctx.config.report.embed_images,
         )
 
     run_command(
         click.get_current_context(),
         "report build",
-        body,  # type: ignore[arg-type]
+        body,
         flag_map={
             "top_k": "report.top_k",
             "title": "report.title",
@@ -358,7 +320,7 @@ app.add_typer(select_app, name="select")
 @select_app.command("run")
 def select_run(
     set_size: int = typer.Option(
-        None, "--set-size", help="Fragments per set (3-5). Fixed by you, not optimized."
+        None, "--set-size", help="Fixed number of fragments per set (2-8)."
     ),
     mode: str = typer.Option(
         None,
@@ -369,7 +331,7 @@ def select_run(
     sampler: str = typer.Option(
         None,
         "--sampler",
-        click_type=click.Choice(["auto", "bruteforce", "tpe", "nsga2", "random"]),
+        click_type=click.Choice(["auto", "bruteforce", "tpe", "random"]),
         help="Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget.",
     ),
     bruteforce_budget: int = typer.Option(
@@ -380,8 +342,13 @@ def select_run(
     trials: int = typer.Option(
         None, "--trials", help="Trial budget for non-exhaustive samplers."
     ),
+    n_startup_trials: int = typer.Option(
+        None, "--n-startup-trials", help="Initial random trials for the TPE sampler."
+    ),
     compare: bool = typer.Option(
-        False, "--compare", help="Also run random search as a control and report the gap."
+        False,
+        "--compare",
+        help="Compare TPE and random search on this shortlist and report the gap.",
     ),
     per_subpocket: int = typer.Option(
         None,
@@ -394,7 +361,7 @@ def select_run(
     max_poses_per_fragment: int = typer.Option(
         None,
         "--max-poses-per-fragment",
-        help="Stops one fragment owning a sub-pocket bucket.",
+        help="Maximum poses per fragment across the entire shortlist.",
     ),
     top_k: int = typer.Option(
         None, "--top-k", help="Diverse sets to return; never just one."
@@ -415,6 +382,14 @@ def select_run(
     ),
     voxel_spacing: float = typer.Option(
         None, "--voxel-spacing", help="Grid pitch in Angstrom."
+    ),
+    min_blocked_rays: int = typer.Option(
+        None,
+        "--min-blocked-rays",
+        help="Blocked directions required for cavity voxels (1-26, default 20).",
+    ),
+    max_pockets: int = typer.Option(
+        None, "--max-pockets", help="Maximum receptor-derived sub-pockets (default 8)."
     ),
     le_blend: float = typer.Option(
         None,
@@ -481,13 +456,15 @@ def select_run(
     run_command(
         click.get_current_context(),
         "select run",
-        lambda ctx: run_body(ctx, compare=compare),
+        run_body,
         flag_map={
+            "compare": "select.compare",
             "set_size": "select.set_size",
             "mode": "select.mode",
             "sampler": "select.sampler",
             "bruteforce_budget": "select.bruteforce_budget",
             "trials": "select.trials",
+            "n_startup_trials": "select.n_startup_trials",
             "per_subpocket": "select.per_subpocket",
             "shortlist_size": "select.shortlist_size",
             "max_poses_per_fragment": "select.max_poses_per_fragment",
@@ -496,6 +473,8 @@ def select_run(
             "subpockets": "select.subpockets",
             "subpockets_file": "select.subpockets_file",
             "voxel_spacing": "select.voxel_spacing",
+            "min_blocked_rays": "select.min_blocked_rays",
+            "max_pockets": "select.max_pockets",
             "le_blend": "select.score.le_blend",
             "overlap_penalty": "select.score.overlap_penalty",
             "subpocket_weight": "select.score.subpocket_weight",
@@ -529,11 +508,9 @@ def select_ls(
 @select_app.command("show")
 def select_show(
     rank: int = typer.Option(1, "--rank", help="Which set to show, 1 = best."),
-    select_key: str = typer.Option(
-        None, "--select-key", help="A specific selection run."
-    ),
+    select_key: str = typer.Option(None, "--select-key", help=_SELECT_KEY_HELP),
 ) -> None:
-    """Show one fragment set in full."""
+    """Show a set from a named or current selection, warning on fallback to the latest."""
     from spolia.cli.select_cmd import show_body
 
     run_command(
@@ -572,7 +549,7 @@ def dock_run(
         None,
         "--score-fn",
         click_type=click.Choice(["vina", "vinardo", "consensus"]),
-        help="Scoring function; 'consensus' also records a Vinardo score per fragment.",
+        help="Consensus ranks fixed poses by the mean of their Vina and Vinardo quality percentiles.",
     ),
     exhaustiveness: int = typer.Option(
         None,
@@ -595,6 +572,19 @@ def dock_run(
         "--store-poses",
         click_type=click.Choice(["best", "all", "none"]),
         help="How many poses to persist.",
+    ),
+    retries: int = typer.Option(
+        None, "--retries", help="Additional attempts per failed ligand."
+    ),
+    max_failures: int = typer.Option(
+        None,
+        "--max-failures",
+        help="Exit 10 above this many final failures (0 disables).",
+    ),
+    compress_poses: bool = typer.Option(
+        None,
+        "--compress-poses/--no-compress-poses",
+        help="Use Zstandard for newly stored pose coordinates.",
     ),
     timeout_per_dock: float = typer.Option(
         None, "--timeout-per-dock", help="Per-ligand wall clock in seconds."
@@ -643,6 +633,9 @@ def dock_run(
             "min_rmsd": "dock.min_rmsd",
             "store_poses": "dock.store_poses",
             "timeout_per_dock": "dock.timeout_per_dock",
+            "retries": "dock.retries",
+            "max_failures": "dock.max_failures",
+            "compress_poses": "dock.compress_poses",
             "max_fragments": "dock.max_fragments",
             "shard": "dock.shard",
             "resume": "dock.resume",
@@ -667,7 +660,7 @@ def dock_ls(
         None,
         "--status",
         click_type=click.Choice(["ok", "failed"]),
-        help="Filter by outcome.",
+        help="Filter before counting and paging. Failed includes every non-ok outcome.",
     ),
     limit: int = typer.Option(50, "--limit", help="Rows to return."),
     offset: int = typer.Option(0, "--offset", help="Rows to skip."),
@@ -675,10 +668,10 @@ def dock_ls(
         "score",
         "--sort-by",
         click_type=click.Choice(["score", "fragment-id", "modes"]),
-        help="Sort order; 'score' is best intermolecular score first.",
+        help="Score orders by mode 0 intermolecular score, lowest first.",
     ),
 ) -> None:
-    """List per-fragment docking results with ligand efficiency."""
+    """List per-fragment results for the current library and docking parameters."""
     from spolia.cli.dock_cmd import ls_body
 
     run_command(
@@ -707,6 +700,7 @@ def receptor_prepare(
     size_x: float = typer.Option(None, "--size-x", help="Box size X in Angstrom."),
     size_y: float = typer.Option(None, "--size-y", help="Box size Y in Angstrom."),
     size_z: float = typer.Option(None, "--size-z", help="Box size Z in Angstrom."),
+    model: int = typer.Option(None, "--model", help="Receptor model number (1-based)."),
     chain: list[str] = typer.Option(
         None, "--chain", help="Keep only this chain (repeatable)."
     ),
@@ -750,11 +744,6 @@ def receptor_prepare(
         "--add-templates",
         help="Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable).",
     ),
-    flex_residue: list[str] = typer.Option(
-        None,
-        "--flex-residue",
-        help="Make this residue flexible, as CHAIN:RESNUM (repeatable).",
-    ),
 ) -> None:
     """Convert a receptor PDB plus a box into a docking-ready PDBQT."""
     from spolia.cli.receptor_cmd import prepare_body
@@ -772,6 +761,7 @@ def receptor_prepare(
             "size_x": "receptor.box.size_x",
             "size_y": "receptor.box.size_y",
             "size_z": "receptor.box.size_z",
+            "model": "receptor.model",
             "chain": "receptor.chain",
             "keep_waters": "receptor.keep_waters",
             "keep_hetero": "receptor.keep_hetero",
@@ -781,7 +771,6 @@ def receptor_prepare(
             "delete_bad_res": "receptor.delete_bad_res",
             "delete_bad_res_outside_box": "receptor.delete_bad_res_outside_box",
             "add_templates": "receptor.add_templates",
-            "flex_residue": "receptor.flex_residue",
         },
     )
 
@@ -911,9 +900,6 @@ def library_prepare(
     library: str = typer.Option(
         None, "--library", "--name", help="Library name within the workdir."
     ),
-    num_confs: int = typer.Option(
-        None, "--num-confs", help="Conformers per ligand; Vina samples torsions itself."
-    ),
     etkdg_version: int = typer.Option(
         None,
         "--etkdg-version",
@@ -922,9 +908,6 @@ def library_prepare(
     ),
     embed_max_iters: int = typer.Option(
         None, "--embed-max-iters", help="Max ETKDG iterations."
-    ),
-    prune_rms: float = typer.Option(
-        None, "--prune-rms", help="RMS pruning threshold (only with --num-confs > 1)."
     ),
     forcefield: str = typer.Option(
         None,
@@ -972,10 +955,8 @@ def library_prepare(
         prepare_body,
         flag_map={
             "library": "library_prepare.name",
-            "num_confs": "library_prepare.num_confs",
             "etkdg_version": "library_prepare.etkdg_version",
             "embed_max_iters": "library_prepare.embed_max_iters",
-            "prune_rms": "library_prepare.prune_rms",
             "forcefield": "library_prepare.forcefield",
             "ff_max_iters": "library_prepare.ff_max_iters",
             "add_hydrogens": "library_prepare.add_hydrogens",
@@ -1029,7 +1010,7 @@ def run_pipeline(
         help="Stop at the first failing stage, or keep going.",
     ),
 ) -> None:
-    """Run the whole pipeline from a config file.
+    """Run six stages from a config file. Selection builds sub-pockets internally.
 
     Takes no stage-specific flags: stage parameters live in the config, so
     there is one place to look and nothing can shadow anything else.
@@ -1061,7 +1042,9 @@ def describe_cmd(
         help="What kind of record to expand.",
     ),
     identifier: str = typer.Option(
-        ..., "--id", help="Its identifier; for a set, its rank."
+        ...,
+        "--id",
+        help="Use the rank for a set. For subpockets, use a selection key or latest by modification time.",
     ),
 ) -> None:
     """Expand one record fully, so you need not stitch it from several listings."""
@@ -1081,11 +1064,43 @@ app.add_typer(subpockets_app, name="subpockets")
 
 
 @subpockets_app.command("build")
-def subpockets_build() -> None:
+def subpockets_build(
+    subpockets: str = typer.Option(
+        None,
+        "--subpockets",
+        click_type=click.Choice(["receptor", "poses", "file"]),
+        help="Source of sub-pocket definitions.",
+    ),
+    subpockets_file: str = typer.Option(
+        None, "--subpockets-file", help="User-supplied sphere definitions."
+    ),
+    voxel_spacing: float = typer.Option(
+        None, "--voxel-spacing", help="Grid spacing in Angstrom."
+    ),
+    min_blocked_rays: int = typer.Option(
+        None,
+        "--min-blocked-rays",
+        help="Blocked directions required for cavity voxels (1-26, default 20).",
+    ),
+    max_pockets: int = typer.Option(
+        None, "--max-pockets", help="Maximum receptor-derived sub-pockets (default 8)."
+    ),
+) -> None:
     """Build and inspect the sub-pocket decomposition on its own."""
     from spolia.cli.subpockets_cmd import body
 
-    run_command(click.get_current_context(), "subpockets build", body)
+    run_command(
+        click.get_current_context(),
+        "subpockets build",
+        body,
+        flag_map={
+            "subpockets": "select.subpockets",
+            "subpockets_file": "select.subpockets_file",
+            "voxel_spacing": "select.voxel_spacing",
+            "min_blocked_rays": "select.min_blocked_rays",
+            "max_pockets": "select.max_pockets",
+        },
+    )
 
 
 cache_app = _app(
@@ -1175,7 +1190,7 @@ def dock_export(
     ),
     out: str = typer.Option(None, "--out", help="Output SDF path."),
 ) -> None:
-    """Export docked poses as a bonded SDF."""
+    """Export poses from the configured library and dock settings as a bonded SDF."""
     from spolia.cli.export_cmd import dock_export_body
 
     run_command(
@@ -1194,9 +1209,7 @@ def dock_export(
 @select_app.command("export")
 def select_export(
     rank: int = typer.Option(1, "--rank", help="Which set to export, 1 = best."),
-    select_key: str = typer.Option(
-        None, "--select-key", help="A specific selection run."
-    ),
+    select_key: str = typer.Option(None, "--select-key", help=_SELECT_KEY_HELP),
     format_: str = typer.Option(
         "sdf",
         "--format",
@@ -1205,7 +1218,7 @@ def select_export(
     ),
     out: str = typer.Option(None, "--out", help="Output path or directory."),
 ) -> None:
-    """Export one fragment set for a viewer."""
+    """Export a set from a named or current selection, warning on fallback to the latest."""
     from spolia.cli.export_cmd import select_export_body
 
     run_command(
@@ -1335,7 +1348,8 @@ def _usage_context(
         sub = node.commands.get(word)
         if sub is None:
             break
-        node, _ = sub, path.append(word)
+        node = sub
+        path.append(word)
     options: list[str] = []
     for param in node.params:
         options.extend(getattr(param, "opts", []) or [])

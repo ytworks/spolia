@@ -1,8 +1,52 @@
 # Measurements behind spolia's defaults
 
-Numbers here were measured, not assumed. Reproduce them with
-`scripts/probe_exhaustiveness.py` (needs `[chem,vina]` and a prepared
-receptor).
+The docking probes use `scripts/probe_exhaustiveness.py` with `[chem,vina]`
+and a prepared receptor. The selection measurements use the fixtures below.
+
+## Receptor regions and search size
+
+The Linux container run in the README used the 1IEP receptor and box in
+`docker/smoke.json`, `fixtures/library/fragments40.smi`, seed 42 and
+exhaustiveness 16. With the 598 saved Vina poses and a set size of three,
+the default 20 blocked directions and 1 Å grid yielded one connected cavity.
+All 231 voxels were assigned to five regions of 80, 55, 47, 28 and 21 voxels.
+The nearest two centres were 4.84 Å apart. Four regions had shortlisted poses.
+
+| Per region | Shortlisted | Unassigned within shortlist | Points evaluated | Infeasible | Feasible | Coverage of rank 1 |
+|---|---:|---:|---:|---:|---:|---:|
+| 8 | 33 | 2 | 2,607 | 2,261 | 346 | 64.07% |
+| 16 | 57 | 2 | 11,735 | 10,805 | 930 | 57.14% |
+
+Both searches exhausted the encoded space. The default weight of zero on
+voxel coverage allows a higher-scoring set to cover fewer voxels. These
+counts are specific to the poses from that run. The separately recorded
+`fixtures/cache/poses.sqlite` has different pose coordinates and scores.
+
+For a capacity check, fill each region with 16 poses and add 8 unassigned
+poses. With three slots and at most one pose per labelled region, five
+regions give 63,736 points and eight give 290,360. The default budget of
+150,000 selects exhaustive search for the first case and TPE for the second.
+These counts come from the encoding before geometric feasibility checks.
+
+## Consensus score scale
+
+The small `docker/smoke.json` run with `dock.score_fn = "consensus"` stored
+60 paired scores. A positive Vinardo score excluded one pose and the Vina
+cutoff excluded another 26. Independent midrank calculations over the 33
+eligible poses matched the reported qualities to four decimal places.
+Nine poses reached the shortlist, with 29 encoded pairs and 11 feasible pairs.
+
+To reproduce the comparison, pair scores by dock key and mode index.
+The per-fragment `best_inter` uses Vina mode 0 by total score, while
+`best_vinardo` uses the lowest intermolecular rescore across modes. The
+corresponding ligand efficiencies can therefore describe different poses.
+
+For the first ranked pair, the two percentile-based qualities summed to
+1.4844. Region coverage contributed 1.5 and link coverage contributed 1.0,
+giving 3.9844 before division by two. A pair can contribute at most 2 from
+the quality term, so these weights can give geometry more influence than
+the pose rankings. This check verifies the score calculation. Measuring
+predictive accuracy would require independent reference data.
 
 ## Docking exhaustiveness: 16, not Vina's 8 and not 32
 
@@ -35,24 +79,35 @@ probe fragment; 16 keeps a 2x margin for the more flexible end of
 Rule-of-Three space (up to 3 rotatable bonds) at half the cost of 32, which
 measurably buys nothing. Raise it only with a measurement that justifies it.
 
-Budget at exh 16: 5,000 fragments on 128 cores is roughly **4 minutes** of
-docking.
+At exhaustiveness 16, 5,000 fragments on 128 cores take roughly **4 minutes**
+under the estimate below, including the grid loads.
 
-## Affinity maps: compute once, load per worker
+## Affinity maps and time estimates
 
 For the 18.7 x 26.7 x 23.5 A fixture box at the default 0.375 A spacing:
 
 - `compute_vina_maps` + `write_maps`: **2.9s**, producing **20 files / 29 MiB**
 - `load_maps` in a fresh process: **0.57s**
 
-Maps depend only on the receptor and the box, not on ligand atom types, so they
-are computed once in the parent and loaded by each worker. The saving is per
-*worker*, not per ligand (about 2.3s each), which matters mainly because it
-also pins every pose to byte-identical maps.
+The parent builds each missing map set once per receptor, box and scoring
+function. Workers validate the primary maps on startup. The
+[Vina 1.2.7 Python API](https://github.com/ccsb-scripps/AutoDock-Vina/blob/v1.2.7/build/python/vina/vina.py)
+accepts a seed when constructing the engine. To keep each ligand's seed
+independent of worker assignment, the worker creates a fresh engine and
+reloads the same maps for every ligand. Consensus also loads a separate
+Vinardo map set once per worker for rescoring all docked poses.
 
-The 29 MiB is resident per worker, so memory scales with `--jobs`: ~3.7 GiB at
-128 workers for this box, more for a larger one. `--jobs 0` sizes itself to the
-cgroup quota, but on a memory-constrained host set it explicitly.
+The benchmark timer starts after loading the maps. For a dry run with no
+usable timing history, spolia adds 0.6 s per ligand to the extrapolated
+search time. Historical per-ligand times already include that load. The
+estimate divides the total ligand time by the number of active workers
+and adds 2.9 s for each missing grid set plus 0.6 s per set for parallel
+worker startup. A fully cached run reports zero. A first run can take
+longer due to rescoring, uneven task durations or I/O contention.
+
+At 29 MiB per map set, 128 workers hold roughly 3.6 GiB of maps on this
+box, or about twice that for consensus. `--jobs 0` sizes itself to the
+cgroup quota. On a memory-constrained host set it explicitly.
 
 `write_maps` requires its output directory to exist and raises an **uncaught
 C++ `file_error` that aborts the process** if it does not, so spolia creates it

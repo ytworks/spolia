@@ -195,6 +195,40 @@ def test_prepare_writes_pdbqt_then_no_ops(workdir: Path, fixtures: Path) -> None
     assert second.json["counts"]["done"] == 0
 
 
+def test_duplicate_source_rows_share_one_preparation_and_dock(workdir: Path) -> None:
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.paths import Workdir
+    from spolia.docking.plan import plan_docks
+
+    src = workdir / "duplicates.smi"
+    src.write_text("c1ccc2[nH]ccc2c1 A\nc1cc2ccccc2[nH]1 B\n")
+    imported = run(
+        "library", "import", "--input", str(src), "--dedupe-by", "none", "--json"
+    )
+    assert imported.exit_code == 0, imported.stdout
+    assert imported.json["result"]["counts"]["kept"] == 2
+    first = run("library", "prepare", "--json")
+    assert first.exit_code == 0, first.stdout
+    assert first.json["result"]["manifest_rows"] == 2
+    assert first.json["counts"]["done"] == first.json["counts"]["total"] == 1
+    cached = run("library", "prepare", "--json")
+    assert cached.json["counts"]["cached"] == cached.json["counts"]["total"] == 1
+    status = run("status", "--json").json["result"]["stages"]["library-prepare"]
+    assert status["expected"] == status["present"] == 1
+    plan = plan_docks(
+        SpoliaConfig(), Workdir.resolve(workdir), receptor_key="rk", box_key="bk"
+    )
+    assert plan.manifest_rows == 2
+    assert len(plan.prepared_docks) == len(plan.dock_keys) == 1
+
+
+@pytest.mark.parametrize("flag", ["--num-confs", "--prune-rms"])
+def test_removed_conformer_options_rejected_before_work(workdir: Path, flag: str) -> None:
+    res = run("library", "prepare", flag, "2", "--json")
+    assert res.exit_code == int(Exit.USAGE), res.stdout
+    assert res.json["error"]["code"] == "UNKNOWN_OPTION"
+
+
 def test_changing_a_prep_param_invalidates_the_ligand_cache(
     workdir: Path, fixtures: Path
 ) -> None:

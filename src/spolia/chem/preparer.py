@@ -20,15 +20,14 @@ from spolia.chem.conformers import ConformerError, EmbedParams, embed
 from spolia.chem.pdbqt import PdbqtError, PdbqtParams, count_torsions, to_pdbqt
 from spolia.chem.standardize import standardize
 from spolia.config.models import LibraryPrepareConfig
+from spolia.core.atomic import write_text
 from spolia.core.hashing import ligand_key
 from spolia.core.parallel import pin_threads
 
 #: Parameters that enter ``ligand_key``.
 KEY_PARAMS = (
-    "num_confs",
     "etkdg_version",
     "embed_max_iters",
-    "prune_rms",
     "forcefield",
     "ff_max_iters",
     "add_hydrogens",
@@ -65,15 +64,15 @@ class Task:
 
 
 def prep_params(cfg: LibraryPrepareConfig) -> dict[str, Any]:
-    return {k: getattr(cfg, k) for k in KEY_PARAMS}
+    # Keep the two historical defaults in the key so existing ligand files
+    # and all downstream dock keys remain usable.
+    return {**{k: getattr(cfg, k) for k in KEY_PARAMS}, "num_confs": 1, "prune_rms": 0.5}
 
 
 def _embed_params(cfg: LibraryPrepareConfig) -> EmbedParams:
     return EmbedParams(
-        num_confs=cfg.num_confs,
         etkdg_version=cfg.etkdg_version,
         embed_max_iters=cfg.embed_max_iters,
-        prune_rms=cfg.prune_rms,
         forcefield=cfg.forcefield,
         ff_max_iters=cfg.ff_max_iters,
         add_hydrogens=cfg.add_hydrogens,
@@ -116,10 +115,7 @@ def prepare_one(task: Task) -> Prepared | Failure:
         text = to_pdbqt(mol, params=PdbqtParams(**task.pdbqt_params))
         stage = "write"
         out = Path(task.out_path)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(".pdbqt.tmp")
-        tmp.write_text(text)
-        tmp.replace(out)  # atomic: a reader never sees a partial file
+        write_text(out, text)
         return Prepared(
             fragment_id=task.fragment_id,
             ligand_key=task.ligand_key,
@@ -150,7 +146,7 @@ def build_tasks(
 
     todo: list[Task] = []
     cached: list[Prepared] = []
-    for entry in entries:
+    for entry in manifest.work_entries(entries):
         lk = ligand_key(
             inchikey=entry.fragment_id,
             prep_params=params,
