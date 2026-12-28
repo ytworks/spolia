@@ -31,8 +31,10 @@ from spolia.core.errors import (
 )
 from spolia.core.hashing import file_digest, receptor_key
 from spolia.core.provenance import package_version
+from spolia.receptor.structure import filtered_pdb, needs_filter
 
 SCRIPT = "mk_prepare_receptor.py"
+STRUCTURE_FILTER_VERSION = 1
 
 #: Parameters that enter ``receptor_key`` (the box has its own key).
 KEY_PARAMS = (
@@ -46,7 +48,6 @@ KEY_PARAMS = (
     "delete_bad_res",
     "delete_bad_res_outside_box",
     "add_templates",
-    "flex_residue",
 )
 
 #: Meeko reports unmatched residues as a dict, e.g.
@@ -54,6 +55,8 @@ KEY_PARAMS = (
 _RES_DICT_RE = re.compile(r"'([A-Za-z0-9]+:-?\d+[A-Za-z]?)'\s*:\s*'([^']+)'")
 #: Some paths instead print "A:LYS:271".
 _RES_TRIPLE_RE = re.compile(r"\b([A-Za-z0-9]):([A-Z][A-Z0-9]{1,3}):(-?\d+[A-Za-z]?)\b")
+#: Meeko 0.9 announces each residue before trying the PDB component dictionary.
+_RES_CCD_RE = re.compile(r"Residue name (\S+) templated from PDB CCD for ([^\r\n]+)")
 #: Markers that identify a template-matching failure rather than some other
 #: Meeko error.
 _TEMPLATE_MARKERS = (
@@ -62,6 +65,9 @@ _TEMPLATE_MARKERS = (
     "did not match any template",
     "residue_templates",
     "delete_bad_res",
+    "Template generation failed for unknown residues",
+    "Could not download CIF file for",
+    "not available from rcsb.org",
 )
 
 
@@ -109,16 +115,74 @@ def clean_params(cfg: ReceptorConfig) -> dict[str, Any]:
     return {k: getattr(cfg, k) for k in KEY_PARAMS}
 
 
-def keys_for(cfg: ReceptorConfig, pdb: Path) -> tuple[str, str]:
+def filtering_is_current(meta: dict[str, Any]) -> bool:
+    """Old preparations ignored structure filters even when recorded in metadata.
+
+    Without a configured input to recompute the key, only reuse legacy output
+    automatically if the original structure needed no preprocessing.
+    """
+    version = meta.get("structure_filter_version")
+    if version is not None:
+        return version == STRUCTURE_FILTER_VERSION
+    if not meta.get("pdb"):
+        return False
+    # Historic settings can include values that are no longer accepted.
+    cfg = ReceptorConfig.model_construct(**(meta.get("clean_params") or {}))
+    try:
+        return not needs_filter(cfg, Path(meta["pdb"]).expanduser())
+    except OSError:
+        return False
+
+
+def _template_file(spec: str) -> tuple[str, Path]:
+    if spec.endswith(".json") or ":" not in spec:
+        return "", Path(spec).expanduser()
+    residue, filename = spec.split(":", 1)
+    return residue + ":", Path(filename).expanduser()
+
+
+def receptor_key_for(
+    cfg: ReceptorConfig, pdb: Path, *, ignore_tool_versions: bool = False
+) -> str:
+    params = clean_params(cfg)
+    # Preserve the identity of previously prepared rigid receptors.
+    params["flex_residue"] = []
+    tools = ["meeko"]
+    try:
+        if needs_filter(cfg, pdb):
+            # Preparations written before chain, model and residue filtering
+            # was implemented cannot be reused for affected structures.
+            params["structure_filter_version"] = STRUCTURE_FILTER_VERSION
+            tools.append("gemmi")
+        if cfg.add_templates:
+            params["add_templates"] = [
+                (prefix, file_digest(path))
+                for prefix, path in map(_template_file, cfg.add_templates)
+            ]
+        pdb_digest = file_digest(pdb)
+    except OSError as exc:
+        raise InputUnreadable(
+            "Cannot read the receptor or one of its residue templates.",
+            details={"path": exc.filename or str(pdb)},
+        ) from exc
+    versions = (
+        {}
+        if ignore_tool_versions
+        else {name: package_version(name) or "unknown" for name in tools}
+    )
+    return receptor_key(
+        pdb_digest=pdb_digest, clean_params=params, tool_versions=versions
+    )
+
+
+def keys_for(
+    cfg: ReceptorConfig, pdb: Path, *, ignore_tool_versions: bool = False
+) -> tuple[str, str]:
     """``(receptor_key, box_key)``. The box is keyed separately so that moving
     the box does not invalidate the cleaned structure."""
     from spolia.core.hashing import box_key as make_box_key
 
-    rk = receptor_key(
-        pdb_digest=file_digest(pdb),
-        clean_params=clean_params(cfg),
-        tool_versions={"meeko": package_version("meeko") or "unknown"},
-    )
+    rk = receptor_key_for(cfg, pdb, ignore_tool_versions=ignore_tool_versions)
     bk = make_box_key(center=cfg.box.center, size=cfg.box.size)
     return rk, bk
 
@@ -139,8 +203,6 @@ def _build_command(exe: str, cfg: ReceptorConfig, pdb: Path, out_base: Path) -> 
         "--charge_model",
         cfg.charge_model,
     ]
-    if cfg.altloc in {"A", "B"}:
-        cmd += ["--default_altloc", cfg.altloc]
     if cfg.delete_residues:
         cmd += ["--delete_residues", ",".join(cfg.delete_residues)]
     if cfg.delete_bad_res:
@@ -152,10 +214,8 @@ def _build_command(exe: str, cfg: ReceptorConfig, pdb: Path, out_base: Path) -> 
             "--delete_bad_res_from_box_radius",
             str(cfg.delete_bad_res_outside_box),
         ]
-    for spec in cfg.add_templates:
-        cmd += ["--add_templates", spec]
-    for spec in cfg.flex_residue:
-        cmd += ["-f", spec]
+    for prefix, path in map(_template_file, cfg.add_templates):
+        cmd += ["--add_templates", prefix + str(path)]
     return cmd
 
 
@@ -163,6 +223,8 @@ def prepare(
     cfg: ReceptorConfig,
     *,
     out_dir: Path,
+    clean_pdb: Path | None = None,
+    ignore_tool_versions: bool = False,
     timeout: float = 600.0,
 ) -> PreparedReceptor:
     """Produce a receptor PDBQT. Raises a structured error on failure."""
@@ -189,10 +251,14 @@ def prepare(
         )
 
     exe = _require_script()
-    rk, bk = keys_for(cfg, pdb)
+    rk, bk = keys_for(cfg, pdb, ignore_tool_versions=ignore_tool_versions)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_base = out_dir / "receptor"
-    cmd = _build_command(exe, cfg, pdb, out_base)
+    cleaned = None
+    if needs_filter(cfg, pdb):
+        cleaned = clean_pdb or out_dir / "clean.pdb"
+        cleaned.write_text(filtered_pdb(cfg, pdb))
+    cmd = _build_command(exe, cfg, cleaned or pdb, out_base)
 
     try:
         proc = subprocess.run(
@@ -210,13 +276,12 @@ def prepare(
 
     text = pdbqt.read_text()
     atoms = sum(1 for line in text.splitlines() if line.startswith(("ATOM", "HETATM")))
-    flex = out_dir / "receptor_flex.pdbqt"
     return PreparedReceptor(
         receptor_key=rk,
         box_key=bk,
         pdbqt=str(pdbqt),
-        clean_pdb=None,
-        flex_pdbqt=str(flex) if flex.is_file() else None,
+        clean_pdb=str(cleaned) if cleaned else None,
+        flex_pdbqt=None,
         atoms=atoms,
         command=cmd,
         stderr_tail="\n".join((proc.stderr or "").strip().splitlines()[-20:]),
@@ -302,6 +367,17 @@ def _residue_candidates(blob: str) -> list[str]:
         seen.setdefault(f"{chain}:{resname}:{resnum}", None)
     for chain, resname, resnum in _RES_TRIPLE_RE.findall(blob):
         seen.setdefault(f"{chain}:{resname}:{resnum}", None)
+    for resname, locators in _RES_CCD_RE.findall(blob):
+        if not (
+            f"Could not download CIF file for {resname}." in blob
+            or f"Ligand {resname} not available from rcsb.org" in blob
+            or "Template generation failed for unknown residues" in blob
+        ):
+            continue
+        for locator in locators.split():
+            chain, sep, resnum = locator.partition(":")
+            if sep and resnum:
+                seen.setdefault(f"{chain}:{resname}:{resnum}", None)
     return list(seen)[:50]
 
 
@@ -311,16 +387,17 @@ def write_meta(path: Path, prepared: PreparedReceptor, cfg: ReceptorConfig) -> N
         "box_key": prepared.box_key,
         "pdb": cfg.pdb,
         "pdbqt": prepared.pdbqt,
+        "clean_pdb": prepared.clean_pdb,
+        "structure_filter_version": STRUCTURE_FILTER_VERSION,
         "atoms": prepared.atoms,
         "box": {"center": list(cfg.box.center), "size": list(cfg.box.size)},
         "clean_params": clean_params(cfg),
         "meeko_version": package_version("meeko"),
         "command": prepared.command,
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-    tmp.replace(path)
+    from spolia.core.atomic import write_json
+
+    write_json(path, payload)
 
 
 def read_meta(path: Path) -> dict[str, Any] | None:

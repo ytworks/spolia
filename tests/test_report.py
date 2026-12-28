@@ -93,6 +93,7 @@ def test_every_text_format_states_the_caveats(fmt: str, tmp_path: Path) -> None:
         return
     assert "NOT a predicted binding affinity" in text
     assert "WITHIN THE SHORTLIST" in text
+    assert "physiological pH" in text and "--no-neutralize" in text
 
 
 def test_json_report_is_the_machine_artifact(tmp_path: Path) -> None:
@@ -188,6 +189,54 @@ def test_coordinate_substitution_writes_in_order() -> None:
     assert lines[1][30:54] == "   1.500   2.500   3.500"
     # Everything outside the coordinate columns is preserved.
     assert lines[0].endswith(" C ")
+
+
+def test_complex_chains_elements_and_pymol_agree(tmp_path: Path) -> None:
+    from spolia.cli.export_cmd import _pymol_script
+
+    receptor = tmp_path / "receptor.pdbqt"
+    receptor.write_text(
+        "ATOM      1  CA  PHE A   1       1.000   0.000   0.000  1.00  0.00    +0.0 A\n"
+        "ATOM      2  O   PHE A   1       2.000   0.000   0.000  1.00  0.00    -0.1 OA\n"
+        "HETATM    3 ZN    ZN C   2       3.000   0.000   0.000  1.00  0.00    +2.0 Zn\n"
+    )
+    poses = [{"elements": ["Cl"], "coords": [(1, 2, 3)]}] * 2
+    path = builders.build_complex_pdb(
+        tmp_path / "complex.pdb", receptor_pdbqt=receptor, poses=poses
+    )
+    atoms = [
+        line
+        for line in path.read_text().splitlines()
+        if line.startswith(("ATOM", "HETATM"))
+    ]
+    assert [a[21] for a in atoms] == ["A", "A", "C", "B", "D"]
+    assert [a[76:78] for a in atoms] == [" C", " O", "ZN", "CL", "CL"]
+    assert [int(a[6:11]) for a in atoms] == [1, 2, 3, 4, 5]
+    assert atoms[2].startswith("HETATM")
+    _, chains = builders.complex_layout(receptor, poses)
+    script = _pymol_script({"fragments": poses}, 1, chains)
+    assert "select frag1, resn LIG and chain B" in script
+    assert "select frag2, resn LIG and chain D" in script
+
+
+@pytest.mark.parametrize(("n_fragments", "n_atoms"), [(62, 1), (1, 99_999)])
+def test_complex_rejects_pdb_overflows_before_writing(
+    tmp_path: Path, n_fragments: int, n_atoms: int
+) -> None:
+    from spolia.core.errors import InputFormatInvalid
+
+    receptor = tmp_path / "receptor.pdbqt"
+    receptor.write_text(
+        "ATOM      1  CA  PHE A   1       1.000   0.000   0.000  1.00  0.00    +0.0 C\n"
+    )
+    target = tmp_path / "complex.pdb"
+    with pytest.raises(InputFormatInvalid, match="limits"):
+        builders.build_complex_pdb(
+            target,
+            receptor_pdbqt=receptor,
+            poses=[{"coords": [(0, 0, 0)] * n_atoms}] * n_fragments,
+        )
+    assert not target.exists()
 
 
 # --- CLI, from the recorded cache -------------------------------------------
@@ -288,9 +337,23 @@ def test_report_replays_the_selection_warnings(
     """A reader of the report must see what the search could not prove."""
     from tests.cli_harness import run
 
-    res = run("report", "build", "--format", "json", "--json")
+    # Create a genuine warning even when the cavity supports exclusive sets.
+    picked = run(
+        "select",
+        "run",
+        "--sampler",
+        "random",
+        "--trials",
+        "200",
+        "--per-subpocket",
+        "8",
+        "--json",
+    )
+    assert picked.exit_code == 0, picked.stdout
+    key = picked.json["cache"]["key"]
+    res = run("report", "build", "--select-key", key, "--format", "json", "--json")
     codes = {w["code"] for w in res.json["warnings"]}
-    assert codes, "selection warnings were not carried into the report"
+    assert "OPTUNA_NOT_EXHAUSTIVE" in codes
 
 
 def test_report_dry_run_writes_nothing(
@@ -323,7 +386,7 @@ def test_sdf_has_bonds_not_just_coordinates(
         "--json",
     )
     assert imported.exit_code == 0
-    assert run("library", "prepare", "--json").exit_code == 0
+    assert run("library", "prepare", "--jobs", "1", "--json").exit_code == 0
     rekey_pose_cache(workdir)
 
     res = run("report", "build", "--format", "sdf", "--json")
@@ -353,7 +416,7 @@ def test_complex_pdb_holds_receptor_and_fragments(
         str(fixtures / "library" / "fragments40.smi"),
         "--json",
     )
-    run("library", "prepare", "--json")
+    run("library", "prepare", "--jobs", "1", "--json")
     rekey_pose_cache(workdir)
     res = run("report", "build", "--format", "pdb-complex", "--json")
     assert res.exit_code == 0, res.stdout
@@ -365,6 +428,13 @@ def test_complex_pdb_holds_receptor_and_fragments(
     # Each fragment is its own chain so they can be coloured separately.
     chains = {line[21] for line in text.splitlines() if line.startswith("HETATM")}
     assert len(chains) >= 2
+    assert chains.isdisjoint(
+        {line[21] for line in text.splitlines() if line.startswith("ATOM")}
+    )
+    pml = run("select", "export", "--rank", "1", "--format", "pymol", "--json")
+    assert pml.exit_code == 0, pml.stdout
+    script = Path(pml.json["result"]["out"]).read_text()
+    assert all(f"resn LIG and chain {chain}" in script for chain in chains)
     assert "NOT a predicted affinity" in text
 
 

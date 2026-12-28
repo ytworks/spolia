@@ -59,8 +59,10 @@ def heavy_from_pose_row(row: Any) -> np.ndarray:
     therefore mandatory; trusting the array length would silently mix hydrogens
     into every clash count and centroid.
     """
+    from spolia.core import db
+
     n_atoms = int(row["n_atoms"])
-    coords = np.frombuffer(row["coords"], dtype=np.float32).reshape(n_atoms, 3)
+    coords = np.frombuffer(db.coordinate_bytes(row), dtype=np.float32).reshape(n_atoms, 3)
     types = str(row["atom_types"]).split(",")
     if len(types) != n_atoms:
         return coords
@@ -103,27 +105,30 @@ class Grid:
         _, ny, nz = self.dims
         return (ijk[:, 0] * ny + ijk[:, 1]) * nz + ijk[:, 2]
 
+    def contains_all(self, coords: np.ndarray) -> bool:
+        """Whether every point lies inside the grid, before clipping."""
+        relative = (coords - self.origin) / self.pitch
+        return bool(np.all((relative >= 0) & (relative < self.dims)))
+
     def dilated_mask(self, coords: np.ndarray, radius: float) -> np.ndarray:
-        """Packed bitmask of voxels within ``radius`` of any point."""
+        """Packed bitmask of voxel centres within ``radius`` of any atom.
+
+        The clash screen adds its own conservative margin. Volume measurements
+        use the physical radius, so rounding an atom to a voxel first would
+        systematically inflate them.
+        """
         bits = np.zeros(self.n_voxels, dtype=bool)
         if coords.size == 0:
             return np.packbits(bits)
         reach = math.ceil(radius / self.pitch)
-        offsets = np.arange(-reach, reach + 1)
-        di, dj, dk = np.meshgrid(offsets, offsets, offsets, indexing="ij")
-        shell = np.stack([di.ravel(), dj.ravel(), dk.ravel()], axis=1)
-        # Keep only offsets whose nearest corner is inside the radius.
-        keep = np.linalg.norm(shell * self.pitch, axis=1) <= radius + self.pitch
-        shell = shell[keep]
-
-        base = np.floor((coords - self.origin) / self.pitch).astype(np.int64)
+        offsets = np.indices((2 * reach + 1,) * 3).reshape(3, -1).T - reach
+        dims = np.asarray(self.dims)
         _, ny, nz = self.dims
-        for off in shell:
-            ijk = base + off
-            ok = np.all((ijk >= 0) & (ijk < np.asarray(self.dims)), axis=1)
-            if not ok.any():
-                continue
-            sel = ijk[ok]
+        for atom in coords - self.origin:
+            ijk = np.floor(atom / self.pitch).astype(np.int64) + offsets
+            delta = (ijk + 0.5) * self.pitch - atom
+            inside = np.einsum("ij,ij->i", delta, delta) <= radius * radius
+            sel = ijk[inside & np.all((ijk >= 0) & (ijk < dims), axis=1)]
             flat = (sel[:, 0] * ny + sel[:, 1]) * nz + sel[:, 2]
             bits[flat] = True
         return np.packbits(bits)
@@ -268,10 +273,18 @@ class PairIndex:
             "computed_exact": 0,
         }
 
-        masks: list[np.ndarray] | None = None
+        masks: dict[int, np.ndarray] = {}
         if grid is not None:
             radius = safe_screen_radius(clash_cutoff, grid.pitch)
-            masks = [grid.dilated_mask(p.heavy_coords, radius) for p in poses]
+            # The shared-voxel proof requires the midpoint of every atom
+            # pair to lie in the grid. Box-edge poses can violate this, so
+            # count their clashes exactly, even if the stored fraction rounds
+            # to one.
+            masks = {
+                i: grid.dilated_mask(p.heavy_coords, radius)
+                for i, p in enumerate(poses)
+                if grid.contains_all(p.heavy_coords)
+            }
 
         for i in range(self.n):
             for j in range(i + 1, self.n):
@@ -282,7 +295,7 @@ class PairIndex:
                 if spheres_cannot_touch(a, b, max(clash_cutoff, contact_hi)):
                     self.stats["skipped_spheres"] += 1
                     continue
-                if masks is not None and not masks_overlap(masks[i], masks[j]):
+                if i in masks and j in masks and not masks_overlap(masks[i], masks[j]):
                     # Provably zero clashes: no exact count needed.
                     self.stats["skipped_voxels"] += 1
                     self._contacts[(i, j)] = contact_count(

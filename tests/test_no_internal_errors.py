@@ -124,7 +124,7 @@ def _prepare(workdir: Path, fixtures: Path) -> None:
         str(fixtures / "library" / "fragments40.smi"),
         "--json",
     )
-    run("library", "prepare", "--json")
+    run("library", "prepare", "--jobs", "1", "--json")
 
 
 def _probe(workdir: Path, dotted: str, value: Any) -> list[dict[str, Any]]:

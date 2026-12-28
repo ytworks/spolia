@@ -7,6 +7,7 @@ library.
 
 from __future__ import annotations
 
+import gzip
 from pathlib import Path
 
 import pytest
@@ -69,6 +70,28 @@ def test_sdf_and_smi_fixtures_agree(fixtures: Path) -> None:
     smi = {e.fragment_id: e.smiles for e in run_import(cfg_smi).kept}
     sdf = {e.fragment_id: e.smiles for e in run_import(cfg_sdf).kept}
     assert smi == sdf
+
+
+@pytest.mark.parametrize(
+    ("filename", "fmt"),
+    [("catalog.sdf", "sdf-gz"), ("catalog.bin", "auto"), ("catalog.sdf.gz", "auto")],
+)
+def test_gzip_reader_respects_format_and_detection(
+    tmp_path: Path, fixtures: Path, filename: str, fmt: str
+) -> None:
+    source = fixtures / "library" / "five.sdf"
+    path = tmp_path / filename
+    path.write_bytes(gzip.compress(source.read_bytes()))
+    records = list(readers.read(path, fmt=fmt))
+    assert [r.source_id for r in records] == [r.source_id for r in readers.read(source)]
+    assert all(r.mol is not None for r in records)
+
+
+def test_invalid_gzip_raises_input_error(fixtures: Path) -> None:
+    from spolia.core.errors import InputFormatInvalid
+
+    with pytest.raises(InputFormatInvalid, match="decompress"):
+        list(readers.read(fixtures / "library" / "five.sdf", fmt="sdf-gz"))
 
 
 # --- filters ---------------------------------------------------------------
@@ -144,6 +167,20 @@ def test_import_dedupe_can_be_disabled(tmp_path: Path) -> None:
     src.write_text("c1ccc2[nH]ccc2c1 A\nc1cc2ccccc2[nH]1 B\n")
     result = run_import(LibraryImportConfig(input=[str(src)], dedupe_by="none"))
     assert result.counts["kept"] == 2
+    assert result.counts["unique_fragments"] == 1
+    assert [entry.source_id for entry in result.kept] == ["A", "B"]
+
+
+def test_ambiguous_manifest_identity_is_rejected() -> None:
+    from spolia.core.errors import InputFormatInvalid
+
+    rows = [
+        manifest.Entry(fragment_id="same", source_id="catalog-A", smiles="CCO"),
+        manifest.Entry(fragment_id="same", source_id="catalog-B", smiles="COC"),
+    ]
+    with pytest.raises(InputFormatInvalid) as exc:
+        manifest.work_entries(rows)
+    assert exc.value.details["source_ids"] == ["catalog-A", "catalog-B"]
 
 
 def test_import_raises_when_everything_is_filtered(tmp_path: Path) -> None:

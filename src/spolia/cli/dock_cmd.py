@@ -16,94 +16,9 @@ __all__ = ["KEY_PARAMS", "run_body"]
 
 
 def _resolve_receptor(ctx: Ctx) -> dict[str, Any]:
-    """Pick the prepared receptor, or explain exactly what to do instead."""
-    from spolia.core.errors import ReceptorAmbiguous, ReceptorNotPrepared
-    from spolia.receptor.prepare import read_meta
+    from spolia.receptor.resolve import resolve_receptor
 
-    found: list[dict[str, Any]] = []
-    for d in ctx.workdir.iter_prepared_receptors():
-        meta = read_meta(d / "meta.json")
-        if meta:
-            found.append(meta)
-
-    if not found:
-        raise ReceptorNotPrepared(
-            f"No prepared receptor in {ctx.workdir.root}.",
-            details={"searched": str(ctx.workdir.receptor_cache)},
-        )
-
-    wanted = ctx.config.dock.receptor
-    if wanted:
-        matches = [
-            m
-            for m in found
-            if wanted in {m.get("receptor_key"), m.get("pdb")}
-            or str(m.get("receptor_key", "")).endswith(wanted)
-        ]
-        if not matches:
-            raise ReceptorAmbiguous(
-                f"No prepared receptor matches {wanted!r}.",
-                details={
-                    "requested": wanted,
-                    "available": [
-                        {"receptor_key": m.get("receptor_key"), "pdb": m.get("pdb")}
-                        for m in found
-                    ],
-                },
-            )
-        found = matches
-
-    # An explicitly configured box is a requirement, not a preference. Falling
-    # back to a receptor prepared with a different box answered a question
-    # about box A while the caller asked about box B, and looked successful.
-    box = ctx.config.receptor.box
-    if box.is_complete:
-        from spolia.core.errors import ReceptorNotPrepared as _NotPrepared
-        from spolia.core.hashing import box_key as make_box_key
-
-        want_box = make_box_key(center=box.center, size=box.size)
-        boxed = [m for m in found if m.get("box_key") == want_box]
-        if not boxed:
-            raise _NotPrepared(
-                "No receptor has been prepared for the configured box.",
-                details={
-                    "wanted_box": {"center": list(box.center), "size": list(box.size)},
-                    "wanted_box_key": want_box,
-                    "available": [
-                        {
-                            "receptor_key": m.get("receptor_key"),
-                            "box_key": m.get("box_key"),
-                            "box": m.get("box"),
-                        }
-                        for m in found
-                    ],
-                },
-                hint=(
-                    "Prepare the receptor for this box first: spolia receptor "
-                    "prepare --pdb <file.pdb> "
-                    f"--center-x {box.center[0]} --center-y {box.center[1]} "
-                    f"--center-z {box.center[2]} --size-x {box.size[0]} "
-                    f"--size-y {box.size[1]} --size-z {box.size[2]} --json"
-                ),
-            )
-        found = boxed
-
-    if len(found) > 1:
-        raise ReceptorAmbiguous(
-            f"{len(found)} prepared receptors exist; pass --receptor to choose.",
-            details={
-                "available": [
-                    {
-                        "receptor_key": m.get("receptor_key"),
-                        "box_key": m.get("box_key"),
-                        "pdb": m.get("pdb"),
-                        "box": m.get("box"),
-                    }
-                    for m in found
-                ]
-            },
-        )
-    return found[0]
+    return resolve_receptor(ctx.workdir, ctx.config)
 
 
 def _shard_filter(shard: str | None, keys: list[str]) -> list[str]:
@@ -124,6 +39,7 @@ def run_body(ctx: Ctx) -> Envelope:
     from spolia.docking.plan import plan_docks
     from spolia.docking.pool import run_pool
     from spolia.docking.worker import DockTask, WorkerConfig
+    from spolia.scoring import DOCK_SCORE_NOTE, dock_efficiencies
 
     cfg = ctx.config.dock
     env = ctx.envelope()
@@ -196,14 +112,17 @@ def run_body(ctx: Ctx) -> Envelope:
         )
 
     db_path = ctx.workdir.db
+    scope = plan.dock_keys
     # Read-only, and nothing at all when there is no database: planning a run
     # must not bring one into being. ``dock run --dry-run`` used to create
     # db/spolia.sqlite, which breaks the promise --dry-run is for.
-    reader = db.reader(db_path)
+    reader = db.reader(db_path, snapshot=ctx.dry_run)
     have: dict[str, Any] = {}
     if reader is not None:
         try:
-            have = db.dock_pose_counts(reader, receptor_key=rk, box_key=bk)
+            have = db.dock_pose_counts(
+                reader, receptor_key=rk, box_key=bk, dock_keys=scope
+            )
         finally:
             reader.close()
 
@@ -211,15 +130,16 @@ def run_body(ctx: Ctx) -> Envelope:
         state = have.get(dock_key)
         return state is not None and state.satisfies(cfg.store_poses)
 
-    cached = [p for p in planned if cfg.resume and not ctx.force and _satisfied(p[2])]
-    todo = [p for p in planned if p not in cached]
+    cached = {p[2] for p in planned if cfg.resume and not ctx.force and _satisfied(p[2])}
+    todo = [p for p in planned if p[2] not in cached]
 
     jobs = resolve_jobs(ctx.config.project.jobs)
-    # The grids belong to the function that actually docks: 'consensus' docks
-    # with Vina and rescores the best pose with Vinardo in process, so it
-    # shares Vina's grids rather than needing a third set.
+    # Consensus uses the two ordinary grids. Both are built in the parent.
     effective_score_fn = "vina" if cfg.score_fn == "consensus" else cfg.score_fn
     maps_prefix = ctx.workdir.maps_prefix(rk, bk, effective_score_fn)
+    prefixes = {effective_score_fn: maps_prefix}
+    if cfg.score_fn == "consensus":
+        prefixes["vinardo"] = ctx.workdir.maps_prefix(rk, bk, "vinardo")
     env.cache = CacheInfo(
         stage="dock",
         key=make_dock_key(
@@ -234,13 +154,17 @@ def run_body(ctx: Ctx) -> Envelope:
     )
 
     if ctx.dry_run:
-        maps_bytes = _maps_bytes(maps_prefix)
+        map_sizes = {name: _maps_bytes(prefix) for name, prefix in prefixes.items()}
+        rebuild = [
+            name for name, size_bytes in map_sizes.items() if ctx.force or not size_bytes
+        ]
         estimated, estimate_source = _estimate(
             con_path=db_path,
             n=len(todo),
             jobs=jobs,
             cfg=cfg,
-            maps_ready=maps_bytes > 0,
+            map_sets=len(prefixes),
+            missing_maps=len(rebuild),
         )
         env.result = {
             "dry_run": True,
@@ -250,23 +174,32 @@ def run_body(ctx: Ctx) -> Envelope:
                     "action": "cached" if not todo else "run",
                     "items": len(todo),
                     "cached": len(cached),
-                    "jobs": min(jobs, max(1, len(todo))),
+                    "jobs": min(jobs, len(todo)),
                     "exhaustiveness": cfg.exhaustiveness,
                     "estimated_s": estimated,
                     "estimate_source": estimate_source,
-                    "maps_bytes_per_worker": maps_bytes,
-                    "maps_already_built": maps_bytes > 0,
+                    "maps_bytes_per_worker": sum(map_sizes.values()),
+                    "maps_already_built": all(map_sizes.values()),
                 }
             ],
             "unprepared_fragments": len(unprepared),
-            "writes_planned": [str(db_path), str(maps_prefix.parent)],
+            "writes_planned": (
+                [str(db_path), *(str(prefixes[name].parent) for name in rebuild)]
+                if todo
+                else []
+            ),
         }
         return env
 
     if not todo:
-        with db.writer(db_path) as con:
-            summary = db.score_summary(con, receptor_key=rk, box_key=bk)
-            n_poses = db.count_poses(con, receptor_key=rk, box_key=bk)
+        con = db.reader(db_path)
+        if con is None:
+            raise StageNotReady("The pose database disappeared while reading the cache.")
+        try:
+            summary = db.score_summary(con, receptor_key=rk, box_key=bk, dock_keys=scope)
+            n_poses = db.count_poses(con, receptor_key=rk, box_key=bk, dock_keys=scope)
+        finally:
+            con.close()
         env.status = Status.NOOP
         env.counts = Counts(total=len(planned), cached=len(cached))
         env.result = {
@@ -276,6 +209,7 @@ def run_body(ctx: Ctx) -> Envelope:
             "docked": len(cached),
             "poses": n_poses,
             "score_summary": summary,
+            "score_note": DOCK_SCORE_NOTE,
         }
         _suggest_select(env)
         return env
@@ -283,19 +217,23 @@ def run_body(ctx: Ctx) -> Envelope:
     ctx.workdir.ensure()
     pin_threads()
     ctx.log(f"computing affinity maps for box {bk[:16]}", level=0)
-    map_set = maps.build(
-        receptor_pdbqt=Path(receptor["pdbqt"]),
-        center=center,  # type: ignore[arg-type]
-        size=size,  # type: ignore[arg-type]
-        prefix=maps_prefix,
-        scoring=effective_score_fn,
-        force=ctx.force,
-    )
+    map_sets = [
+        maps.build(
+            receptor_pdbqt=Path(receptor["pdbqt"]),
+            center=center,  # type: ignore[arg-type]
+            size=size,  # type: ignore[arg-type]
+            prefix=prefix,
+            scoring=scoring,
+            force=ctx.force,
+        )
+        for scoring, prefix in prefixes.items()
+    ]
+    maps_bytes = sum(ms.bytes_per_worker for ms in map_sets)
     workers = max(1, min(jobs, len(todo)))
     ctx.log(
         f"docking {len(todo)} ligand(s) on {workers} worker(s) "
         f"({len(cached)} cached, exhaustiveness {cfg.exhaustiveness}, "
-        f"maps {map_set.bytes // 2**20} MiB per worker)",
+        f"maps {maps_bytes // 2**20} MiB per worker)",
         level=0,
     )
 
@@ -306,10 +244,11 @@ def run_body(ctx: Ctx) -> Envelope:
         num_modes=cfg.num_modes,
         energy_range=cfg.energy_range,
         min_rmsd=cfg.min_rmsd,
-        rescore_vinardo=cfg.score_fn == "consensus",
+        vinardo_maps_prefix=(
+            str(prefixes["vinardo"]) if cfg.score_fn == "consensus" else None
+        ),
         box_center=center,  # type: ignore[arg-type]
         box_size=size,  # type: ignore[arg-type]
-        receptor_pdbqt=str(receptor["pdbqt"]),
     )
     tasks = [
         DockTask(
@@ -326,7 +265,10 @@ def run_body(ctx: Ctx) -> Envelope:
     ok = fail = 0
     failures: list[dict[str, Any]] = []
     vina_version = package_version("vina")
-    last_log = time.monotonic()
+    run_start = last_log = time.monotonic()
+
+    def check_deadline() -> None:
+        ctx.check_deadline(done=ok + fail, total=len(tasks))
 
     with db.writer(db_path) as con:
         db.start_run(
@@ -345,6 +287,8 @@ def run_body(ctx: Ctx) -> Envelope:
                 wcfg,
                 jobs=workers,
                 timeout_per_dock=cfg.timeout_per_dock,
+                retries=cfg.retries,
+                check_deadline=check_deadline,
             ):
                 fid, lk = by_key.get(result.dock_key, (result.fragment_id, ""))
                 row = db.DockRow(
@@ -379,7 +323,12 @@ def run_body(ctx: Ctx) -> Envelope:
                                 if cfg.store_poses == "best"
                                 else result.poses
                             )
-                            db.insert_poses(con, result.dock_key, poses)
+                            db.insert_poses(
+                                con,
+                                result.dock_key,
+                                poses,
+                                compress_poses=cfg.compress_poses,
+                            )
                 if result.status == "ok":
                     ok += 1
                 else:
@@ -393,39 +342,38 @@ def run_body(ctx: Ctx) -> Envelope:
                             }
                         )
                 # Between ligands, where the last one is already committed.
-                ctx.check_deadline(done=ok + fail, total=len(tasks))
-                if (ok + fail) % cfg.checkpoint_every == 0 or (
-                    time.monotonic() - last_log > 5.0
-                ):
+                check_deadline()
+                now = time.monotonic()
+                if (ok + fail) % cfg.checkpoint_every == 0 or now - last_log > 5.0:
                     db.heartbeat(
                         con, run_id=ctx.run_id, done=ok, cached=len(cached), failed=fail
                     )
-                    rate = (ok + fail) / max(1e-9, time.monotonic() - last_log)
+                    rate = (ok + fail) / max(1e-9, now - run_start)
                     ctx.log(
                         f"  docked {ok + fail}/{len(tasks)} "
                         f"(ok {ok}, failed {fail}, {rate:.1f}/s)",
                         level=0,
                     )
-                    last_log = time.monotonic()
+                    last_log = now
+        except BaseException:
+            db.finish_run(con, run_id=ctx.run_id, status="partial")
+            raise
         finally:
             db.heartbeat(con, run_id=ctx.run_id, done=ok, cached=len(cached), failed=fail)
 
-        summary = db.score_summary(con, receptor_key=rk, box_key=bk)
-        n_poses = db.count_poses(con, receptor_key=rk, box_key=bk)
+        summary = db.score_summary(con, receptor_key=rk, box_key=bk, dock_keys=scope)
+        n_poses = db.count_poses(con, receptor_key=rk, box_key=bk, dock_keys=scope)
         top = [
             {
                 "fragment_id": r["fragment_id"],
                 "best_inter": r["best_inter"],
+                "best_vinardo": r["best_vinardo"],
                 "n_modes": r["n_modes"],
                 "heavy_atoms": r["heavy_atoms"],
-                "ligand_efficiency": (
-                    round(-r["best_inter"] / r["heavy_atoms"], 4)
-                    if r["best_inter"] is not None and r["heavy_atoms"]
-                    else None
-                ),
+                **dock_efficiencies(r["best_inter"], r["best_vinardo"], r["heavy_atoms"]),
             }
             for r in db.list_docks(
-                con, receptor_key=rk, box_key=bk, status="ok", limit=10
+                con, receptor_key=rk, box_key=bk, status="ok", limit=10, dock_keys=scope
             )
         ]
         db.finish_run(con, run_id=ctx.run_id, status="ok" if not fail else "partial")
@@ -440,16 +388,14 @@ def run_body(ctx: Ctx) -> Envelope:
         "failed": fail,
         "poses": n_poses,
         "exhaustiveness": cfg.exhaustiveness,
-        "maps": {"files": map_set.files, "bytes_per_worker": map_set.bytes},
+        "maps": {
+            "files": sum(ms.files for ms in map_sets),
+            "bytes_per_worker": maps_bytes,
+        },
         "score_summary": summary,
         "top": top,
         "failures": failures,
-        # Vina affinities are not additive across ligands; this is a ranking
-        # signal, not a predicted binding free energy.
-        "score_note": (
-            "best_inter is Vina's intermolecular term in kcal/mol for a single "
-            "fragment. Differences below ~0.5 kcal/mol are within Vina's noise."
-        ),
+        "score_note": DOCK_SCORE_NOTE,
     }
     env.add_artifact("pose_db", str(db_path), bytes=db_path.stat().st_size)
 
@@ -471,7 +417,11 @@ def run_body(ctx: Ctx) -> Envelope:
             ),
             count=fail,
         )
-        if cfg.on_error == "fail" or rate > cfg.max_failure_rate:
+        if (
+            cfg.on_error == "fail"
+            or rate > cfg.max_failure_rate
+            or (cfg.max_failures > 0 and fail > cfg.max_failures)
+        ):
             env.status = Status.PARTIAL
             env.exit_code = Exit.PARTIAL
     _suggest_select(env)
@@ -488,13 +438,13 @@ def _maps_bytes(prefix: Path) -> int:
 #: Measured on the fixture pocket at exhaustiveness 8; cost scales roughly
 #: linearly with exhaustiveness. See docs/benchmarks.md.
 PRIOR_SECONDS_PER_LIGAND_AT_EXH8 = 2.78
-#: Building the maps once, and loading them in each worker.
+#: The parent builds missing maps once; each seeded primary engine reloads them.
 MAPS_BUILD_SECONDS = 2.9
 MAPS_LOAD_SECONDS = 0.6
 
 
 def _estimate(
-    *, con_path: Path, n: int, jobs: int, cfg: Any, maps_ready: bool
+    *, con_path: Path, n: int, jobs: int, cfg: Any, map_sets: int, missing_maps: int
 ) -> tuple[float, str]:
     """Wall-clock estimate, and where the per-ligand figure came from.
 
@@ -506,12 +456,14 @@ def _estimate(
     """
     from spolia.core import db
 
+    if not n:
+        return 0.0, "cached"
     per_ligand = None
     source = "prior"
     # Reading the history is a read. A writable connection here applied the
     # schema and checkpointed on close, so estimating the cost of a run
     # modified the workdir -- under --dry-run of all things.
-    con = db.reader(con_path)
+    con = db.reader(con_path, snapshot=True)
     if con is not None:
         try:
             row = con.execute(
@@ -525,10 +477,15 @@ def _estimate(
         finally:
             con.close()
     if per_ligand is None:
-        per_ligand = PRIOR_SECONDS_PER_LIGAND_AT_EXH8 * (cfg.exhaustiveness / 8.0)
+        # The benchmark only times dock(). Historical wall_s already includes
+        # constructing a fresh seeded engine and loading its primary maps.
+        per_ligand = (
+            PRIOR_SECONDS_PER_LIGAND_AT_EXH8 * (cfg.exhaustiveness / 8.0)
+            + MAPS_LOAD_SECONDS
+        )
 
-    workers = max(1, min(jobs, n)) if n else 1
-    fixed = (0.0 if maps_ready else MAPS_BUILD_SECONDS) + MAPS_LOAD_SECONDS
+    workers = max(1, min(jobs, n))
+    fixed = missing_maps * MAPS_BUILD_SECONDS + map_sets * MAPS_LOAD_SECONDS
     return round(fixed + n * per_ligand / workers, 1), source
 
 
@@ -552,7 +509,7 @@ def status_body(ctx: Ctx) -> Envelope:
             "Run: spolia dock run --json",
         )
         return env
-    con = db.reader(path)
+    con = db.reader(path, snapshot=ctx.dry_run)
     if con is None:
         env.result = {"runs": [], "note": "No pose database yet."}
         return env
@@ -598,46 +555,47 @@ def ls_body(
     ctx: Ctx, *, status: str | None, limit: int, offset: int, order: str
 ) -> Envelope:
     from spolia.core import db
+    from spolia.core.errors import PosesNotCached
+    from spolia.docking.plan import plan_docks
+    from spolia.scoring import DOCK_SCORE_NOTE, dock_efficiencies
 
     env = ctx.envelope()
     receptor = _resolve_receptor(ctx)
     rk, bk = str(receptor["receptor_key"]), str(receptor["box_key"])
-    from spolia.core.errors import PosesNotCached
 
     path = ctx.workdir.db
-    # One question, asked once: a file that exists but holds no tables is
-    # not a database, and the answer must not depend on which check ran.
-    con = db.reader(path)
-    if con is None:
-        raise PosesNotCached(
-            f"No pose database in {ctx.workdir.root}.",
-            details={"expected": str(path)},
-        )
-    try:
-        wanted = {"failed": None}.get(status, status)
+    with db.read_transaction(path, preview=ctx.dry_run) as con:
+        if con is None:
+            raise PosesNotCached(
+                f"No pose database in {ctx.workdir.root}.",
+                details={"expected": str(path)},
+            )
+        # Shards and max_fragments limit a run, never the library being inspected.
+        plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
+        keys = plan.dock_keys
         rows = db.list_docks(
             con,
             receptor_key=rk,
             box_key=bk,
-            status=None if status == "failed" else wanted,
+            status=status,
+            dock_keys=keys,
             limit=limit,
             offset=offset,
             order=order,
         )
-        if status == "failed":
-            rows = [r for r in rows if r["status"] != "ok"]
-        out = []
-        for r in rows:
-            d = dict(r)
-            if d.get("best_inter") is not None and d.get("heavy_atoms"):
-                d["ligand_efficiency"] = round(-d["best_inter"] / d["heavy_atoms"], 4)
-            out.append(d)
-        total = db.count_docks(con, receptor_key=rk, box_key=bk)
-    finally:
-        con.close()
+        total = db.count_docks(
+            con, receptor_key=rk, box_key=bk, status=status, dock_keys=keys
+        )
+    out = [
+        dict(row)
+        | dock_efficiencies(row["best_inter"], row["best_vinardo"], row["heavy_atoms"])
+        for row in rows
+    ]
     env.result = {
         "receptor_key": rk,
         "box_key": bk,
+        "library": plan.library,
+        "score_note": DOCK_SCORE_NOTE,
         "total": total,
         "returned": len(out),
         "offset": offset,

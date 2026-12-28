@@ -60,7 +60,6 @@ mw_max = 300.0
 
 [library.prepare]
 forcefield = "mmff94s"
-num_confs = 1
 
 [receptor]
 {_toml_str("pdb", receptor_pdb, "path to the receptor PDB")}
@@ -83,7 +82,9 @@ score_fn = "vina"         # or "vinardo" / "consensus"
 set_size = {set_size}
 mode = "link"             # or "merge"
 sampler = "auto"          # exhaustive when the space fits, else TPE
-per_subpocket = 16        # keeps the space inside --bruteforce-budget
+per_subpocket = 16        # lower to reduce the search space
+min_blocked_rays = 20     # out of 26 directions, lower for shallower cavities
+max_pockets = 8           # upper bound for receptor-derived regions
 top_k = 30                # never a single winning set
 
 [select.score]

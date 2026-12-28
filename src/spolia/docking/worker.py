@@ -1,7 +1,9 @@
 """Docking worker.
 
-Runs in a child process with a long-lived engine: maps are loaded once per
-worker, then many ligands are docked through ``set_ligand_from_string``.
+The parent builds the maps once. A worker validates the primary maps on startup
+and loads them again for each ligand because Vina accepts a seed only at
+construction. The optional Vinardo engine only scores fixed coordinates, so
+one instance can serve the entire worker.
 
 ``cpu=1`` is not negotiable. Vina with ``cpu > 1`` distributes independent Monte
 Carlo runs across threads and merges them in completion order, so it is **not**
@@ -18,6 +20,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +40,11 @@ class DockTask:
     pdbqt_path: str
     run_salt: str
 
+    @property
+    def seed(self) -> int:
+        # Zero tells Vina to choose a random seed.
+        return derive_seed("dock.v1", self.run_salt, self.ligand_key) or 1
+
 
 @dataclass(slots=True)
 class WorkerConfig:
@@ -46,10 +54,9 @@ class WorkerConfig:
     num_modes: int = 20
     energy_range: float = 5.0
     min_rmsd: float = 1.0
-    rescore_vinardo: bool = False
+    vinardo_maps_prefix: str | None = None
     box_center: tuple[float, float, float] = (0.0, 0.0, 0.0)
     box_size: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    receptor_pdbqt: str = ""
 
 
 @dataclass(slots=True)
@@ -123,29 +130,24 @@ def decode_coords(blob: bytes, n_atoms: int) -> np.ndarray:
 
 
 class Docker:
-    """A reusable engine bound to one receptor and box."""
+    """A worker bound to one receptor and box."""
 
     def __init__(self, cfg: WorkerConfig) -> None:
         from vina import Vina
 
         self.cfg = cfg
         self._vina_cls = Vina
+        # A bad prefix is an initialization error even in consensus mode.
+        probe = Vina(sf_name=cfg.scoring, cpu=1, seed=1, verbosity=0)
+        probe.load_maps(cfg.maps_prefix)
         self._vinardo: Any = None
-        if cfg.rescore_vinardo:
-            self._vinardo = Vina(sf_name="vinardo", cpu=1, seed=0, verbosity=0)
-            self._vinardo.set_receptor(cfg.receptor_pdbqt)
-            self._vinardo.compute_vina_maps(
-                center=list(cfg.box_center), box_size=list(cfg.box_size)
-            )
-        else:
-            # Touch the maps once so a bad prefix fails at worker start rather
-            # than on the first ligand.
-            probe = Vina(sf_name=cfg.scoring, cpu=1, seed=0, verbosity=0)
-            probe.load_maps(cfg.maps_prefix)
+        if cfg.vinardo_maps_prefix is not None:
+            self._vinardo = Vina(sf_name="vinardo", cpu=1, seed=1, verbosity=0)
+            self._vinardo.load_maps(cfg.vinardo_maps_prefix)
 
     def dock(self, task: DockTask) -> DockResult:
         cfg = self.cfg
-        seed = derive_seed("dock.v1", task.run_salt, task.ligand_key)
+        seed = task.seed
         start = time.perf_counter()
         try:
             text = Path(task.pdbqt_path).read_text()
@@ -168,6 +170,7 @@ class Docker:
                 energy_range=cfg.energy_range,
                 coordinates_only=True,
             )
+            poses = self._build_poses(energies, coords, atom_types, mask, text)
         except Exception as exc:
             return DockResult(
                 fragment_id=task.fragment_id,
@@ -178,7 +181,6 @@ class Docker:
                 error=f"{type(exc).__name__}: {exc}",
             )
 
-        poses = self._build_poses(energies, coords, atom_types, mask, text)
         wall = round(time.perf_counter() - start, 3)
         if not poses:
             return DockResult(
@@ -198,7 +200,9 @@ class Docker:
             n_modes=len(poses),
             best_inter=poses[0]["inter"],
             best_total=poses[0]["total"],
-            best_vinardo=poses[0].get("vinardo"),
+            best_vinardo=(
+                min(p["vinardo"] for p in poses) if self._vinardo is not None else None
+            ),
             heavy_atoms=int(mask.sum()),
             torsdof=torsdof(text),
             poses=poses,
@@ -253,52 +257,38 @@ class Docker:
         return out
 
     def _rescore_vinardo(self, poses: list[dict[str, Any]], pdbqt_text: str) -> None:
-        """Vinardo score for the best pose: milliseconds, and the cheapest
-        available hedge against Vina's weakness below MW 300.
-
-        The score must be taken at the pose Vina found, not at the input
-        conformer the ligand file holds: scoring the input measured a position
-        the search had already left, and returned nothing at all when that
-        start position lay outside the box.
-        """
+        """Score all docked coordinates. A partial consensus is not cacheable."""
         from spolia.chem.pdbqt import substitute_coordinates
 
-        best = poses[0]
-        try:
-            coords = np.frombuffer(best["coords"], dtype=np.float32).reshape(
-                int(best["n_atoms"]), 3
-            )
-            posed = substitute_coordinates(pdbqt_text, coords)
-        except Exception:
-            best["vinardo"] = None
-            return
-        try:
-            self._vinardo.set_ligand_from_string(posed)
-            scores = self._vinardo.score()
-            best["vinardo"] = float(scores[1]) if len(scores) > 1 else None
-        except Exception:
-            best["vinardo"] = None
+        for index, pose in enumerate(poses):
+            try:
+                coords = decode_coords(pose["coords"], pose["n_atoms"])
+                posed = substitute_coordinates(pdbqt_text, coords)
+                self._vinardo.set_ligand_from_string(posed)
+                # score()[1] is the intermolecular term, as in energies().
+                value = float(self._vinardo.score()[1])
+                if not np.isfinite(value):
+                    raise ValueError("non-finite intermolecular score")
+                pose["vinardo"] = value
+            except Exception as exc:
+                raise ValueError(
+                    f"Vinardo rescoring failed for mode {pose.get('mode_index', index)}: {exc}"
+                ) from exc
 
 
-def worker_main(cfg_dict: dict[str, Any], task_q: Any, result_q: Any) -> None:
-    """Child-process entry point.
-
-    Announces each task before starting it so the parent knows what a worker
-    was doing if it dies -- Vina's C++ layer can abort a process outright,
-    which no Python exception handler can intercept.
-    """
+def worker_main(cfg: WorkerConfig, channel: Connection) -> None:
+    """A private connection identifies this worker, even after a respawn."""
     os.environ.setdefault("OMP_NUM_THREADS", "1")
-    cfg = WorkerConfig(**cfg_dict)
-    try:
-        docker = Docker(cfg)
-    except Exception as exc:
-        result_q.put(("init_failed", f"{type(exc).__name__}: {exc}"))
-        return
-    result_q.put(("ready", None))
-    while True:
-        item = task_q.get()
-        if item is None:
+    with channel:
+        try:
+            docker = Docker(cfg)
+        except Exception as exc:
+            channel.send(("init_failed", 0, f"{type(exc).__name__}: {exc}"))
             return
-        task = DockTask(**item)
-        result_q.put(("started", task.dock_key))
-        result_q.put(("result", docker.dock(task)))
+        channel.send(("ready", 0, None))
+        while True:
+            try:
+                attempt, task = channel.recv()
+            except EOFError:
+                return
+            channel.send(("result", attempt, docker.dock(task)))

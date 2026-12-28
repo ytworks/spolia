@@ -7,11 +7,11 @@ report uses, for the same reason: a file without bonds is of little use.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 from spolia.cli.common import Ctx
+from spolia.core.atomic import write_text
 from spolia.core.envelope import Counts, Envelope
 
 
@@ -19,21 +19,28 @@ def _rebuild(ctx: Ctx, rows: list[Any]) -> tuple[list[Any], list[dict[str, Any]]
     """Rebuild poses with connectivity; return (rebuilt, failures)."""
     import numpy as np
 
+    from spolia.core import db
     from spolia.report import poses as pose_tools
+    from spolia.scoring import ligand_efficiencies
 
     rebuilt: list[Any] = []
     failures: list[dict[str, Any]] = []
     for row in rows:
         n_atoms = int(row["n_atoms"])
-        coords = np.frombuffer(row["coords"], dtype=np.float32).reshape(n_atoms, 3)
+        coords = np.frombuffer(db.coordinate_bytes(row), dtype=np.float32).reshape(
+            n_atoms, 3
+        )
         got = pose_tools.rebuild(
             fragment={
                 "fragment_id": f"{row['fragment_id']}_mode{row['mode_index']}",
+                "score_fn": ctx.config.dock.score_fn,
                 "inter": row["inter"],
-                "ligand_efficiency": (
-                    round(-row["inter"] / row["heavy_atoms"], 4)
-                    if row["heavy_atoms"]
-                    else None
+                "vinardo": row["vinardo"],
+                **ligand_efficiencies(
+                    score_fn=ctx.config.dock.score_fn,
+                    inter=row["inter"],
+                    n_heavy=row["heavy_atoms"],
+                    vinardo=row["vinardo"],
                 ),
                 "subpocket": None,
             },
@@ -71,6 +78,7 @@ def dock_export_body(
     from spolia.cli.dock_cmd import _resolve_receptor
     from spolia.core import db
     from spolia.core.errors import InvalidArgument, PosesNotCached
+    from spolia.docking.plan import plan_docks
     from spolia.report import poses as pose_tools
 
     env = ctx.envelope()
@@ -85,45 +93,38 @@ def dock_export_body(
         )
     receptor = _resolve_receptor(ctx)
     rk, bk = str(receptor["receptor_key"]), str(receptor["box_key"])
-    if not ctx.workdir.db.is_file():
-        raise PosesNotCached(
-            f"No pose database in {ctx.workdir.root}.",
-            details={"expected": str(ctx.workdir.db)},
+    with db.read_transaction(ctx.workdir.db, preview=ctx.dry_run) as con:
+        if con is None:
+            raise PosesNotCached(
+                f"No pose database in {ctx.workdir.root}.",
+                details={"expected": str(ctx.workdir.db)},
+            )
+        # Like selection, export covers the whole manifest, including work
+        # computed in other shards. Intersect IDs here so even a large request
+        # needs just one set of SQL bindings, handled by the scoped DB reader.
+        plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
+        if fragment_ids:
+            wanted = set(fragment_ids)
+            scope = frozenset(d.dock_key for d in plan.docks if d.fragment_id in wanted)
+        else:
+            scope = plan.dock_keys
+        rows = list(
+            db.load_poses(
+                con,
+                receptor_key=rk,
+                box_key=bk,
+                dock_keys=scope,
+                mode_index=mode_index,
+                limit=None if fragment_ids else top_k,
+            )
         )
-
-    sql = (
-        "SELECT p.*, d.fragment_id, d.ligand_key FROM poses p"
-        " JOIN docks d USING(dock_key)"
-        " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
-    )
-    args: list[Any] = [rk, bk]
-    if fragment_ids:
-        sql += f" AND d.fragment_id IN ({','.join('?' * len(fragment_ids))})"
-        args += fragment_ids
-    if mode_index is not None:
-        sql += " AND p.mode_index=?"
-        args.append(mode_index)
-    sql += " ORDER BY p.inter ASC"
-    if not fragment_ids:
-        sql += " LIMIT ?"
-        args.append(top_k)
-
-    con = db.reader(ctx.workdir.db)
-    if con is None:
-        raise PosesNotCached(
-            f"No pose database in {ctx.workdir.root}.",
-            details={"expected": str(ctx.workdir.db)},
-        )
-    try:
-        rows = con.execute(sql, args).fetchall()
-    finally:
-        con.close()
     if not rows:
         from spolia.core.errors import NoMatchingPoses
 
         raise NoMatchingPoses(
-            "No cached pose matched the requested fragments.",
+            "No cached pose matched this library, docking configuration and filters.",
             details={
+                "library": plan.library,
                 "fragment_ids": fragment_ids,
                 "mode_index": mode_index,
                 "receptor_key": rk,
@@ -180,21 +181,18 @@ def select_export_body(
     ctx: Ctx, *, rank: int, select_key: str | None, fmt: str, out: str | None
 ) -> Envelope:
     """Export one chosen set as an SDF, a complex PDB, or a PyMOL script."""
-    from spolia.cli.report_cmd import _load_pose_geometry
-    from spolia.cli.select_cmd import _latest_sets
-    from spolia.core.errors import InvalidArgument, StageNotReady
+    from spolia.cli.report_cmd import (
+        _load_pose_geometry,
+        _missing_receptor,
+        _selection_receptor,
+    )
+    from spolia.cli.select_cmd import resolve_sets
+    from spolia.core.errors import InvalidArgument
     from spolia.report import builders
     from spolia.report import poses as pose_tools
 
     env = ctx.envelope()
-    path = _latest_sets(ctx, select_key)
-    if path is None:
-        raise StageNotReady(
-            "No selection results found in this workdir.",
-            details={"required_command": "spolia select run --json"},
-            hint="Run: spolia select run --set-size 3 --json",
-        )
-    payload = json.loads(path.read_text())
+    path, payload, _ = resolve_sets(ctx, env, select_key)
     sets = payload.get("sets", [])
     if not 1 <= rank <= len(sets):
         raise InvalidArgument(
@@ -202,13 +200,12 @@ def select_export_body(
             details={"rank": rank, "available": len(sets)},
         )
     entry = sets[rank - 1]
-    geometry = _load_pose_geometry(ctx, entry.get("fragments", []))
-    if not geometry:
-        raise StageNotReady(
-            "The poses this set references are not in the pose database.",
-            details={"rank": rank},
-            hint="Run: spolia dock run --json",
-        )
+    geometry = _load_pose_geometry(ctx, payload, rank)
+    if fmt in {"pdb-complex", "pymol"}:
+        _, prepared = _selection_receptor(ctx, payload)
+        if prepared is None:
+            raise _missing_receptor(payload)
+        receptor_pdbqt = prepared
 
     base = Path(out) if out else ctx.workdir.root / "exports"
     if base.suffix:
@@ -217,7 +214,12 @@ def select_export_body(
         suffix = {"sdf": ".sdf", "pdb-complex": ".pdb", "pymol": ".pml"}[fmt]
         target = base / f"set{rank}{suffix}"
     if ctx.dry_run:
-        env.result = {"dry_run": True, "rank": rank, "writes_planned": [str(target)]}
+        env.result = {
+            "dry_run": True,
+            "rank": rank,
+            "select_key": path.parent.name,
+            "writes_planned": [str(target)],
+        }
         return env
 
     if fmt == "sdf":
@@ -241,18 +243,22 @@ def select_export_body(
                 "Run: spolia library prepare --json",
             )
     elif fmt == "pdb-complex":
-        receptor_pdbqt = _receptor_pdbqt(ctx)
         builders.build_complex_pdb(target, receptor_pdbqt=receptor_pdbqt, poses=geometry)
         written = len(geometry)
     else:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(_pymol_script(entry, rank))
+        _, chains = builders.complex_layout(receptor_pdbqt, geometry)
+        write_text(
+            target, _pymol_script(entry, rank, chains, select_key=path.parent.name)
+        )
         written = len(geometry)
 
     env.counts = Counts(total=len(geometry), done=written)
     env.result = {
         "out": str(target),
         "rank": rank,
+        "select_key": path.parent.name,
+        "receptor_key": payload["receptor_key"],
+        "box_key": payload["box_key"],
         "format": fmt,
         "fragments": [f["fragment_id"] for f in geometry],
     }
@@ -260,23 +266,20 @@ def select_export_body(
     return env
 
 
-def _receptor_pdbqt(ctx: Ctx) -> Path:
-    from spolia.cli.dock_cmd import _resolve_receptor
-
-    return Path(_resolve_receptor(ctx)["pdbqt"])
-
-
-def _pymol_script(entry: dict[str, Any], rank: int) -> str:
+def _pymol_script(
+    entry: dict[str, Any], rank: int, chains: list[str], *, select_key: str | None = None
+) -> str:
     """A PyMOL script that colours each fragment separately.
 
     Assumes the complex PDB sits beside it, which is what the comment says so
     nobody has to guess.
     """
+    key = f" --select-key {select_key}" if select_key else ""
     colours = ["cyan", "magenta", "yellow", "salmon", "palegreen", "slate"]
     lines = [
         f"# spolia fragment set, rank {rank}.",
         f"# Expects set{rank}.pdb in the same directory "
-        f"(spolia select export --format pdb-complex).",
+        f"(spolia select export --rank {rank}{key} --format pdb-complex).",
         "# The set score is NOT a predicted affinity; see report.json.",
         f"load set{rank}.pdb, complex",
         "hide everything",
@@ -286,12 +289,25 @@ def _pymol_script(entry: dict[str, Any], rank: int) -> str:
     ]
     for index, frag in enumerate(entry.get("fragments", []), 1):
         colour = colours[(index - 1) % len(colours)]
-        chain = "ABCDEFGH"[(index - 1) % 8]
+        chain = chains[index - 1]
+        values = " ".join(
+            f"{key}={frag[key]}"
+            for key in (
+                "score_fn",
+                "inter",
+                "vinardo",
+                "quality_method",
+                "quality",
+                "ligand_efficiency",
+                "vina_ligand_efficiency",
+                "vinardo_ligand_efficiency",
+            )
+            if frag.get(key) is not None
+        )
         lines += [
             f"select frag{index}, resn LIG and chain {chain}",
             f"color {colour}, frag{index}",
-            f"# frag{index}: {frag.get('fragment_id')} "
-            f"inter={frag.get('inter')} LE={frag.get('ligand_efficiency')}",
+            f"# frag{index}: {frag.get('fragment_id')} {values}",
         ]
     lines += [
         "orient resn LIG",

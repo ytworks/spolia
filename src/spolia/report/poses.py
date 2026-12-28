@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from spolia.chem.pdbqt import substitute_coordinates
+from spolia.core.atomic import atomic_path
 
 
 @dataclass(slots=True)
@@ -24,9 +25,23 @@ class RebuiltPose:
     fragment_id: str
     pdbqt: str
     mol: Any | None
-    inter: float | None
-    ligand_efficiency: float | None
-    subpocket: int | None
+    properties: dict[str, str]
+
+
+def sdf_properties(fragment: dict[str, Any]) -> dict[str, str]:
+    """Use identical scoring tags for bonded and coordinates-only exports."""
+    fields = {
+        "score_fn": fragment.get("score_fn"),
+        "quality_method": fragment.get("quality_method"),
+        "quality": fragment.get("quality"),
+        "inter_kcal_per_mol": fragment.get("inter"),
+        "vinardo_kcal_per_mol": fragment.get("vinardo"),
+        "ligand_efficiency": fragment.get("ligand_efficiency"),
+        "vina_ligand_efficiency": fragment.get("vina_ligand_efficiency"),
+        "vinardo_ligand_efficiency": fragment.get("vinardo_ligand_efficiency"),
+        "subpocket": fragment.get("subpocket"),
+    }
+    return {key: str(value) for key, value in fields.items() if value is not None}
 
 
 def to_rdkit(pose_pdbqt: str) -> Any | None:
@@ -60,9 +75,7 @@ def rebuild(
         fragment_id=str(fragment.get("fragment_id")),
         pdbqt=pose_pdbqt,
         mol=to_rdkit(pose_pdbqt),
-        inter=fragment.get("inter"),
-        ligand_efficiency=fragment.get("ligand_efficiency"),
-        subpocket=fragment.get("subpocket"),
+        properties=sdf_properties(fragment),
     )
 
 
@@ -70,22 +83,17 @@ def write_sdf(path: Path, poses: list[RebuiltPose]) -> int:
     """Write rebuilt poses as a bonded multi-molecule SDF."""
     from rdkit import Chem
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".sdf.tmp")
+    if not any(pose.mol is not None for pose in poses):
+        return 0
     written = 0
-    writer = Chem.SDWriter(str(tmp))
-    try:
+    with atomic_path(path) as tmp, Chem.SDWriter(str(tmp)) as writer:
         for pose in poses:
             if pose.mol is None:
                 continue
             mol = Chem.Mol(pose.mol)
             mol.SetProp("_Name", pose.fragment_id)
-            if pose.inter is not None:
-                mol.SetProp("inter_kcal_per_mol", str(pose.inter))
-            if pose.ligand_efficiency is not None:
-                mol.SetProp("ligand_efficiency", str(pose.ligand_efficiency))
-            if pose.subpocket is not None:
-                mol.SetProp("subpocket", str(pose.subpocket))
+            for key, value in pose.properties.items():
+                mol.SetProp(key, value)
             mol.SetProp(
                 "note",
                 "Docked pose. The set score is a ranking signal, not a "
@@ -93,10 +101,4 @@ def write_sdf(path: Path, poses: list[RebuiltPose]) -> int:
             )
             writer.write(mol)
             written += 1
-    finally:
-        writer.close()
-    if written:
-        tmp.replace(path)
-    else:
-        tmp.unlink(missing_ok=True)
     return written

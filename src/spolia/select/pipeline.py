@@ -7,7 +7,6 @@ instead of hours.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +25,16 @@ from spolia.select.space import (
     build_space,
     choose_sampler,
 )
-from spolia.subpockets import Subpockets, from_file, from_poses, from_receptor
+from spolia.spheres import Spheres
+from spolia.subpockets import (
+    Cavity,
+    Subpockets,
+    from_file,
+    from_poses,
+    from_receptor,
+    from_spheres,
+    receptor_cavity,
+)
 
 #: Exit-vector geometry for the bridgeability graph (Angstrom).
 LINK_MIN, LINK_MAX = 3.0, 6.0
@@ -110,9 +118,13 @@ def build_subpockets(
     receptor_pdbqt: Path | None,
     center: tuple[float, float, float],
     size: tuple[float, float, float],
+    receptor_heavy: np.ndarray | None = None,
+    spheres: Spheres | None = None,
 ) -> Subpockets:
-    """Pick a sub-pocket route, preferring the non-circular one."""
+    """Use exactly the requested route, even when it finds no regions."""
     if cfg.subpockets == "file":
+        if spheres is not None:
+            return from_spheres(spheres)
         if not cfg.subpockets_file:
             from spolia.core.errors import InvalidArgument
 
@@ -120,18 +132,37 @@ def build_subpockets(
                 "--subpockets file needs --subpockets-file <path>.",
                 details={"subpockets": "file"},
             )
-        return from_file(Path(cfg.subpockets_file))
-    if cfg.subpockets == "receptor" and receptor_pdbqt is not None:
-        found = from_receptor(
-            receptor_heavy=receptor_heavy_atoms(receptor_pdbqt),
+        return from_file(Path(cfg.subpockets_file).expanduser())
+    if cfg.subpockets == "receptor":
+        if receptor_heavy is None:
+            receptor_heavy = (
+                receptor_heavy_atoms(receptor_pdbqt)
+                if receptor_pdbqt is not None
+                else np.empty((0, 3))
+            )
+        return from_receptor(
+            receptor_heavy=receptor_heavy,
             center=center,
             size=size,
             pitch=cfg.voxel_spacing,
+            min_blocked_rays=cfg.min_blocked_rays,
+            max_pockets=cfg.max_pockets,
         )
-        if found.count:
-            return found
-        # Fall through rather than returning an empty decomposition.
     return from_poses(poses)
+
+
+def _coverage_masks(
+    grid: Grid, cavity: Subpockets | Cavity, poses: list[Pose]
+) -> tuple[list[np.ndarray], int]:
+    """Pack every cavity voxel in grid order, independent of the labels."""
+    indices = cavity.indices
+    if not indices.size:
+        return [], 0
+    masks = []
+    for pose in poses:
+        full = grid.dilated_mask(pose.heavy_coords, 1.8)
+        masks.append(np.packbits(np.unpackbits(full)[indices]))
+    return masks, int(indices.size)
 
 
 def bridgeable_pairs(
@@ -154,28 +185,22 @@ def bridgeable_pairs(
             gap = float(np.linalg.norm(a.centroid - b.centroid))
             if gap > a.radius_max + b.radius_max + LINK_MAX:
                 continue
-            pair = _closest_pair(a.heavy_coords, b.heavy_coords)
-            if pair is None:
-                continue
-            dist, pa, pb = pair
-            if not (LINK_MIN <= dist <= LINK_MAX):
-                continue
-            if _path_blocked(pa, pb, receptor_heavy, clearance=blocked_clearance):
-                continue
-            out.add((i, j))
+            # The nearest atoms may be too close or blocked while another
+            # pair offers an unobstructed route within the allowed distance.
+            left, right = a.heavy_coords.astype(float), b.heavy_coords.astype(float)
+            delta = left[:, None, :] - right[None, :, :]
+            d2 = np.einsum("ijk,ijk->ij", delta, delta)
+            rows, cols = np.nonzero((d2 >= LINK_MIN**2) & (d2 <= LINK_MAX**2))
+            for index in np.argsort(d2[rows, cols]):
+                if not _path_blocked(
+                    left[rows[index]],
+                    right[cols[index]],
+                    receptor_heavy,
+                    clearance=blocked_clearance,
+                ):
+                    out.add((i, j))
+                    break
     return out
-
-
-def _closest_pair(
-    a: np.ndarray, b: np.ndarray
-) -> tuple[float, np.ndarray, np.ndarray] | None:
-    if a.size == 0 or b.size == 0:
-        return None
-    diff = a[:, None, :].astype(np.float64) - b[None, :, :].astype(np.float64)
-    d2 = np.einsum("ijk,ijk->ij", diff, diff)
-    flat = int(np.argmin(d2))
-    i, j = divmod(flat, d2.shape[1])
-    return float(np.sqrt(d2[i, j])), a[i].astype(np.float64), b[j].astype(np.float64)
 
 
 def _path_blocked(
@@ -184,22 +209,61 @@ def _path_blocked(
     receptor_heavy: np.ndarray,
     *,
     clearance: float,
-    step: float = 0.5,
 ) -> bool:
+    """Check the linker interior by exact point-to-segment distances.
+
+    The first and last Angstrom lie within the endpoint atoms. A receptor
+    contact at one of those atoms need not obstruct the intervening space.
+    """
     if receptor_heavy.size == 0:
         return False
-    length = float(np.linalg.norm(end - start))
-    n = max(2, int(length / step))
-    samples = start + np.linspace(0.0, 1.0, n)[:, None] * (end - start)
-    diff = samples[:, None, :] - receptor_heavy[None, :, :]
-    d2 = np.einsum("ijk,ijk->ij", diff, diff)
-    return bool(np.sqrt(d2.min()) < clearance)
+    axis = end - start
+    length = float(np.linalg.norm(axis))
+    if length <= 2.0:
+        return False
+    direction = axis / length
+    relative = receptor_heavy - start
+    distances = np.einsum("ij,j->i", relative, direction)
+    closest = distances.clip(1.0, length - 1.0)
+    diff = relative - closest[:, None] * direction
+    return bool(np.any(np.einsum("ij,ij->i", diff, diff) < clearance**2))
+
+
+def build_shortlist(
+    config: SpoliaConfig,
+    poses: list[Pose],
+    subpockets: Subpockets,
+) -> tuple[list[Pose], sl.ShortlistStats]:
+    """Score the eligible pose population before applying shortlist budgets."""
+    cfg = config.select
+    # A scorer over all poses first, purely so the pose-level filters and the
+    # quality values exist before the shortlist is built.
+    prelim = SetScorer(
+        poses,
+        PairIndex([], clash_cutoff=cfg.constraints.clash_cutoff),
+        score=cfg.score,
+        score_fn=config.dock.score_fn,
+        constraints=cfg.constraints,
+        mode=cfg.mode,
+        n_subpockets=subpockets.count,
+        set_size=cfg.set_size,
+    )
+    return sl.build(
+        poses,
+        admissible=prelim.pose_is_admissible,
+        per_subpocket=cfg.per_subpocket,
+        max_poses_per_fragment=cfg.max_poses_per_fragment,
+        shortlist_size=cfg.shortlist_size,
+        n_subpockets=subpockets.count,
+    )
 
 
 def run(
     config: SpoliaConfig,
     *,
-    con: Any,
+    con: Any = None,
+    poses: list[Pose] | None = None,
+    spheres: Spheres | None = None,
     receptor_key: str,
     box_key: str,
     receptor_pdbqt: Path | None,
@@ -219,26 +283,25 @@ def run(
     including fragments from another library and poses computed under other
     dock parameters.
     """
-    from spolia.core.errors import NoFeasibleSet, NoPosesInPocket, PosesNotCached
+    from spolia.core.errors import (
+        NoFeasibleSet,
+        NoPosesInPocket,
+        NoSubpockets,
+        PosesNotCached,
+    )
 
     cfg = config.select
-    poses = load_poses(
-        con, receptor_key=receptor_key, box_key=box_key, dock_keys=dock_keys
-    )
+    # CLI callers materialize the same snapshot that supplied the cache key
+    # and release the reader before geometry and search begin.
+    if poses is None:
+        poses = load_poses(
+            con, receptor_key=receptor_key, box_key=box_key, dock_keys=dock_keys
+        )
     if not poses:
         raise PosesNotCached(
             "No cached poses for this receptor and box.",
             details={"receptor_key": receptor_key, "box_key": box_key},
         )
-
-    subpockets = build_subpockets(
-        cfg,
-        poses=poses,
-        receptor_pdbqt=receptor_pdbqt,
-        center=center,
-        size=size,
-    )
-    subpockets.label_all(poses)
 
     grid = Grid.for_box(center, size, pitch=cfg.voxel_spacing)
     receptor_heavy = (
@@ -246,26 +309,44 @@ def run(
         if receptor_pdbqt is not None
         else np.empty((0, 3))
     )
+    subpockets = build_subpockets(
+        cfg,
+        poses=poses,
+        receptor_pdbqt=receptor_pdbqt,
+        spheres=spheres,
+        receptor_heavy=receptor_heavy,
+        center=center,
+        size=size,
+    )
+    # The choice of labels should never change what voxel coverage measures.
+    cavity = (
+        subpockets
+        if cfg.subpockets == "receptor"
+        else receptor_cavity(
+            receptor_heavy=receptor_heavy,
+            center=center,
+            size=size,
+            pitch=grid.pitch,
+            min_blocked_rays=cfg.min_blocked_rays,
+        )
+    )
+    warnings_out: list[dict[str, str]] = []
+    if not cavity.count:
+        if cfg.subpockets == "receptor" or cfg.score.voxel_coverage_weight > 0:
+            raise NoSubpockets(
+                "No buried receptor cavity was found inside the box.",
+                details={"subpockets": cfg.subpockets, "cavity": cavity.params},
+            )
+        warnings_out.append(
+            {
+                "code": "VOXEL_COVERAGE_UNAVAILABLE",
+                "message": "No receptor cavity was found. Voxel coverage is null.",
+                "hint": "Ask the human to verify the receptor and docking box.",
+            }
+        )
+    subpockets.label_all(poses)
 
-    # A scorer over all poses first, purely so the pose-level filters and the
-    # quality values exist before the shortlist is built.
-    prelim = SetScorer(
-        poses,
-        PairIndex([], clash_cutoff=cfg.constraints.clash_cutoff),
-        score=cfg.score,
-        constraints=cfg.constraints,
-        mode=cfg.mode,
-        n_subpockets=subpockets.count,
-        set_size=cfg.set_size,
-    )
-    candidates, stats = sl.build(
-        poses,
-        admissible=prelim.pose_is_admissible,
-        per_subpocket=cfg.per_subpocket,
-        max_poses_per_fragment=cfg.max_poses_per_fragment,
-        shortlist_size=cfg.shortlist_size,
-        n_subpockets=subpockets.count,
-    )
+    candidates, stats = build_shortlist(config, poses, subpockets)
     if not candidates:
         raise NoPosesInPocket(
             "Every pose was rejected by the pose-level filters.",
@@ -283,28 +364,27 @@ def run(
         max_clashes=cfg.constraints.max_clashes,
         grid=grid,
     )
-    masks = (
-        [grid.dilated_mask(p.heavy_coords, 1.8) for p in candidates]
-        if cfg.score.voxel_coverage_weight > 0
-        else None
-    )
+    masks, pocket_voxels = _coverage_masks(grid, cavity, candidates)
     bridge = (
         bridgeable_pairs(candidates, receptor_heavy)
         if cfg.constraints.linkable != "off"
         else set()
     )
+    occupied = subpockets.occupied(candidates)
     scorer = SetScorer(
         candidates,
         pairs,
         score=cfg.score,
+        score_fn=config.dock.score_fn,
+        # A rank over the shortlist would change the reference population.
+        use_precomputed_quality=True,
         constraints=cfg.constraints,
         mode=cfg.mode,
-        # Coverage is scored against the sub-pockets that are reachable, so a
-        # set cannot be marked incomplete for failing to fill an empty lobe.
-        n_subpockets=subpockets.occupied(candidates),
+        n_subpockets=subpockets.count,
+        occupied_subpockets=occupied,
         set_size=cfg.set_size,
         voxel_masks=masks,
-        pocket_voxels=grid.n_voxels,
+        pocket_voxels=pocket_voxels,
         bridgeable=bridge,
     )
 
@@ -314,18 +394,6 @@ def run(
         exclusive=cfg.constraints.subpocket_exclusive,
         per_subpocket=cfg.per_subpocket,
     )
-    warnings_out: list[dict[str, str]] = []
-    occupied = subpockets.occupied(candidates)
-    if space.is_empty:
-        raise NoFeasibleSet(
-            f"No set of {cfg.set_size} poses can be formed from the shortlist.",
-            details={
-                "shortlist": len(candidates),
-                "set_size": cfg.set_size,
-                "subpockets": subpockets.count,
-                "max_feasible_k": max(0, min(len(candidates), subpockets.count)),
-            },
-        )
     # ``occupied`` counts sub-pockets that actually hold a shortlist candidate,
     # not the number the decomposition found: five lobes with poses in only two
     # of them cannot support an exclusive 3-set, and reporting 5 would hide the
@@ -383,10 +451,19 @@ def run(
                 "shortlist": len(candidates),
                 "set_size": cfg.set_size,
                 "max_feasible_k": feasible_k,
-                "proof": "exhaustive over the conflict graph",
+                "proof": "exhaustive over the shortlist under all hard constraints",
                 "largest_feasible_example": [candidates[i].fragment_id for i in witness],
                 "subpockets_found": subpockets.count,
                 "subpockets_occupied": occupied,
+            },
+        )
+    if space.is_empty:
+        raise NoFeasibleSet(
+            f"No set of {cfg.set_size} poses can be formed from the shortlist.",
+            details={
+                "shortlist": len(candidates),
+                "set_size": cfg.set_size,
+                "subpockets": subpockets.count,
             },
         )
 
@@ -402,6 +479,7 @@ def run(
         sampler_reason=reason,
         seed=config.project.seed,
         trials=cfg.trials,
+        n_startup_trials=cfg.n_startup_trials,
         top_k=cfg.top_k,
         diversity_jaccard=cfg.diversity_jaccard,
         storage=storage,
@@ -412,15 +490,16 @@ def run(
 
     comparison = None
     if compare:
-        primary = "tpe" if sampler in {"bruteforce", "auto"} else sampler
         comparison = compare_against_random(
             scorer,
             space,
             seed=config.project.seed,
             trials=cfg.trials,
+            n_startup_trials=cfg.n_startup_trials,
             top_k=cfg.top_k,
             diversity_jaccard=cfg.diversity_jaccard,
-            primary=primary,
+            check=check,
+            completed=search.trials,
         )
         if (extra := comparison.get("warning")) is not None:
             warnings_out.append(extra)
@@ -433,7 +512,7 @@ def run(
                 "space_size": space.size,
                 "trials": search.trials,
                 "infeasible_trials": search.infeasible_trials,
-                "max_feasible_k": _largest_feasible_k(scorer, candidates, cfg.set_size),
+                **({"max_feasible_k": feasible_k} if feasible_k >= 0 else {}),
             },
         )
 
@@ -451,37 +530,30 @@ def run(
     )
 
 
-def _largest_feasible_k(scorer: SetScorer, candidates: list[Pose], wanted: int) -> int:
-    """Largest set the hard constraints actually admit.
-
-    Returned in the error so the CLI can say "3 is impossible but 2 works"
-    rather than just "no solution", which is the worst answer for a caller.
-    """
-    members: list[int] = []
-    order = sorted(range(len(candidates)), key=lambda i: -scorer.quality[i])
-    for i in order:
-        if scorer.pose_is_admissible(i) is not None:
-            continue
-        if scorer.feasible(members, i):
-            members.append(i)
-        if len(members) >= wanted:
-            break
-    return len(members)
-
-
 def write_results(
-    path: Path, outcome: SelectOutcome, *, top_k: int, library: str | None = None
-) -> None:
-    """Persist the ranked sets next to the study.
+    path: Path,
+    outcome: SelectOutcome,
+    *,
+    select_key: str,
+    top_k: int,
+    library: str,
+    receptor_key: str,
+    box_key: str,
+    dock_generations: dict[str, tuple[str | None, float]],
+) -> dict[str, Any]:
+    """Persist the exact inputs for later reporting and structural export."""
+    from spolia.core.atomic import write_json
 
-    ``library`` travels with the result because the report needs the library
-    the selection was actually about: reading the configured import name
-    instead reported ``default`` for a selection over another library, and
-    looked up the SMILES in the wrong manifest.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    sets = [s.to_dict(outcome.shortlist) for s in outcome.search.top[:top_k]]
+    referenced = {f["dock_key"] for entry in sets for f in entry["fragments"]}
     payload = {
+        "select_key": select_key,
         "library": library,
+        "receptor_key": receptor_key,
+        "box_key": box_key,
+        "dock_generations": {key: dock_generations[key] for key in referenced},
+        "score_fn": outcome.scorer.score_fn,
+        "quality_method": outcome.scorer.quality_method,
         "search": outcome.search.describe(),
         "space": outcome.space_description,
         "subpockets": {
@@ -496,10 +568,9 @@ def write_results(
         },
         "shortlist": outcome.shortlist_stats.to_dict(),
         "pair_pipeline": outcome.pairs.stats,
-        "sets": [s.to_dict(outcome.shortlist) for s in outcome.search.top[:top_k]],
+        "sets": sets,
         "comparison": outcome.comparison,
         "warnings": outcome.warnings,
     }
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-    tmp.replace(path)
+    write_json(path, payload)
+    return payload

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 #: not work in an environment that had only the vina executable.
 Engine = Literal["bindings"]
 Mode = Literal["link", "merge"]
-Sampler = Literal["auto", "bruteforce", "tpe", "nsga2", "random"]
+Sampler = Literal["auto", "bruteforce", "tpe", "random"]
 ScoreFn = Literal["vina", "vinardo", "consensus"]
 Subpockets = Literal["receptor", "poses", "file"]
 ClashMode = Literal["hard", "soft"]
@@ -35,7 +35,7 @@ class ProjectConfig(_Base):
     ignore_tool_versions: bool = Field(
         False,
         description=(
-            "Exclude rdkit/meeko/vina versions from cache keys so a dependency "
+            "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys so a dependency "
             "upgrade does not orphan an expensive docking cache. Adds a "
             "permanent TOOL_VERSION_MISMATCH warning."
         ),
@@ -53,7 +53,10 @@ class LibraryImportConfig(_Base):
     sample: int = Field(0, ge=0)
     standardize: bool = True
     desalt: bool = True
-    neutralize: bool = True
+    neutralize: bool = Field(
+        True,
+        description="Neutralize where possible. No pH-dependent protonation is performed.",
+    )
     remove_stereo: bool = False
     dedupe_by: Literal["inchikey", "inchikey-skeleton", "smiles", "none"] = "inchikey"
     rule_of_three: bool = True
@@ -84,10 +87,8 @@ class LibraryImportConfig(_Base):
 
 class LibraryPrepareConfig(_Base):
     name: str = "default"
-    num_confs: int = Field(1, ge=1)
     etkdg_version: Literal[1, 2, 3] = 3
     embed_max_iters: int = Field(400, ge=1)
-    prune_rms: float = Field(0.5, ge=0)
     forcefield: Literal["mmff94", "mmff94s", "uff", "none"] = "mmff94s"
     ff_max_iters: int = Field(500, ge=0)
     add_hydrogens: bool = True
@@ -172,7 +173,6 @@ class ReceptorConfig(_Base):
             "mid-chain non-standard residue rather than deleting it."
         ),
     )
-    flex_residue: list[str] = Field(default_factory=list)
     box: BoxConfig = Field(default_factory=BoxConfig)
 
 
@@ -180,8 +180,13 @@ class DockConfig(_Base):
     receptor: str | None = None
     library: str = "default"
     engine: Engine = "bindings"
-    vina_bin: str | None = None
-    score_fn: ScoreFn = "vina"
+    score_fn: ScoreFn = Field(
+        "vina",
+        description=(
+            "Consensus rescores fixed Vina poses with Vinardo, excludes repulsive "
+            "poses and averages the two quality percentile ranks before shortlisting."
+        ),
+    )
     exhaustiveness: int = Field(
         16,
         ge=1,
@@ -216,11 +221,17 @@ class DockConfig(_Base):
         ),
     )
     store_poses: Literal["best", "all", "none"] = "all"
-    compress_poses: bool = True
+    compress_poses: bool = Field(
+        True, description="Compress newly stored coordinates with Zstandard."
+    )
     timeout_per_dock: float = Field(300.0, gt=0)
-    retries: int = Field(1, ge=0)
+    retries: int = Field(1, ge=0, description="Additional attempts per failed dock.")
     on_error: Literal["skip", "fail"] = "skip"
-    max_failures: int = Field(0, ge=0)
+    max_failures: int = Field(
+        0,
+        ge=0,
+        description="Maximum terminal failures before exit 10. Zero disables this limit.",
+    )
     max_failure_rate: float = Field(0.25, ge=0, le=1)
     resume: bool = True
     checkpoint_every: int = Field(200, ge=1)
@@ -327,7 +338,6 @@ class ConstraintConfig(_Base):
 
 class SelectConfig(_Base):
     set_size: int = Field(3, ge=2, le=8)
-    set_size_max: int | None = Field(None, ge=2, le=8)
     mode: Mode = "link"
     sampler: Sampler = Field(
         "auto",
@@ -348,9 +358,7 @@ class SelectConfig(_Base):
     compare: bool = Field(
         False,
         description=(
-            "Also run random search on the same shortlist. TPE has been "
-            "measured scoring identically to random on this problem shape, so "
-            "the control is the only way to know."
+            "Compare TPE and random search on the same shortlist with equal trial budgets."
         ),
     )
     trials: int = Field(2000, ge=1)
@@ -360,9 +368,8 @@ class SelectConfig(_Base):
         16,
         ge=1,
         description=(
-            "Poses kept per sub-pocket. 16 (not 64) keeps the encoded space "
-            "inside --bruteforce-budget so optimality can be proven; raising "
-            "it searches wider but forfeits the proof."
+            "Maximum poses per sub-pocket. Smaller shortlists make it more "
+            "likely that the search fits --bruteforce-budget."
         ),
     )
     max_poses_per_fragment: int = Field(3, ge=1)
@@ -371,20 +378,28 @@ class SelectConfig(_Base):
     subpockets: Subpockets = "receptor"
     subpockets_file: str | None = None
     voxel_spacing: float = Field(1.0, gt=0)
+    min_blocked_rays: int = Field(
+        20,
+        ge=1,
+        le=26,
+        description="Minimum blocked directions out of 26 for a cavity voxel.",
+    )
+    max_pockets: int = Field(
+        8, ge=1, description="Maximum number of receptor-derived sub-pockets."
+    )
     score: ScoreConfig = Field(default_factory=ScoreConfig)
     constraints: ConstraintConfig = Field(default_factory=ConstraintConfig)
 
-    @model_validator(mode="after")
-    def _set_size_range_is_ordered(self) -> SelectConfig:
-        if self.set_size_max is not None and self.set_size_max < self.set_size:
-            raise ValueError("set_size_max must not be below set_size")
-        return self
+
+ReportFormat = Literal["json", "md", "html", "csv", "sdf", "pdb-complex"]
+
+
+def _default_report_formats() -> list[ReportFormat]:
+    return ["json", "md"]
 
 
 class ReportConfig(_Base):
-    format: list[Literal["json", "md", "html", "csv", "sdf", "pdb-complex"]] = Field(
-        default_factory=lambda: ["json", "md"]
-    )
+    format: list[ReportFormat] = Field(default_factory=_default_report_formats)
     top_k: int = Field(10, ge=1)
     include_poses: bool = True
     embed_images: bool = True

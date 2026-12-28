@@ -62,7 +62,7 @@ def collapse_duplicate_modes(
     dropped = 0
     for group in by_fragment.values():
         # Best first, so the survivor of a duplicate pair is the better pose.
-        group.sort(key=lambda p: (p.inter, p.mode_index))
+        group.sort(key=lambda p: (-p.quality, p.inter, p.mode_index))
         chosen: list[Pose] = []
         for cand in group:
             duplicate = False
@@ -124,60 +124,44 @@ def build(
     for pose in surviving:
         buckets[pose.subpocket].append(pose)
 
+    # Give each occupied region a turn before accepting its next pose.
+    # Unassigned poses share the per-fragment cap but take the last turn.
+    labelled = sorted(label for label in buckets if label >= 0)
+    unlabelled = sorted(label for label in buckets if label < 0)
+    for group in buckets.values():
+        group.sort(key=lambda p: (-p.quality, p.fragment_id, p.mode_index), reverse=True)
     selected: list[Pose] = []
-    for label in sorted(buckets):
-        group = buckets[label]
-        # Deterministic: quality desc, then stable identifiers.
-        group.sort(key=lambda p: (-p.quality, p.fragment_id, p.mode_index))
-        seen_fragment: dict[str, int] = defaultdict(int)
-        kept = 0
-        budget = per_subpocket if label >= 0 else max(1, per_subpocket // 2)
-        for pose in group:
-            if kept >= budget:
+    seen: dict[str, int] = defaultdict(int)
+    for depth in range(per_subpocket):
+        before = len(selected)
+        # Rotate which region has first claim on a shared fragment each round.
+        start = depth % len(labelled) if labelled else 0
+        order = labelled[start:] + labelled[:start]
+        if depth < max(1, per_subpocket // 2):
+            order.extend(unlabelled)
+        for label in order:
+            if len(selected) >= shortlist_size:
                 break
-            # One promiscuous fragment must not own a whole bucket.
-            if seen_fragment[pose.fragment_id] >= max_poses_per_fragment:
-                stats.capped_per_fragment += 1
-                continue
-            seen_fragment[pose.fragment_id] += 1
-            selected.append(pose)
-            kept += 1
-        if label >= 0:
-            stats.per_subpocket_kept[label] = kept
-        else:
-            stats.unlabelled_kept = kept
+            group = buckets[label]
+            while group:
+                pose = group.pop()
+                if seen[pose.fragment_id] >= max_poses_per_fragment:
+                    stats.capped_per_fragment += 1
+                    continue
+                selected.append(pose)
+                seen[pose.fragment_id] += 1
+                if label < 0:
+                    stats.unlabelled_kept += 1
+                else:
+                    kept = stats.per_subpocket_kept
+                    kept[label] = kept.get(label, 0) + 1
+                break
+        if before == len(selected) or len(selected) == shortlist_size:
+            break
 
-    # Sub-pocket first, quality second: index locality == geometric locality.
     selected.sort(key=lambda p: (p.subpocket, -p.quality, p.fragment_id, p.mode_index))
-    if len(selected) > shortlist_size:
-        selected = _trim_evenly(selected, shortlist_size)
     stats.selected = len(selected)
     return selected, stats
-
-
-def _trim_evenly(poses: list[Pose], limit: int) -> list[Pose]:
-    """Trim to ``limit`` while keeping every sub-pocket represented.
-
-    Trimming by global quality would reintroduce exactly the hot-spot bias the
-    buckets exist to prevent, so each bucket gives up its worst poses instead.
-    """
-    buckets: dict[int, list[Pose]] = defaultdict(list)
-    for p in poses:
-        buckets[p.subpocket].append(p)
-    order = sorted(buckets)
-    out: list[Pose] = []
-    depth = 0
-    while len(out) < limit:
-        added = False
-        for label in order:
-            if depth < len(buckets[label]) and len(out) < limit:
-                out.append(buckets[label][depth])
-                added = True
-        if not added:
-            break
-        depth += 1
-    out.sort(key=lambda p: (p.subpocket, -p.quality, p.fragment_id, p.mode_index))
-    return out
 
 
 def group_by_subpocket(poses: list[Pose]) -> dict[int, list[int]]:
@@ -186,15 +170,3 @@ def group_by_subpocket(poses: list[Pose]) -> dict[int, list[int]]:
     for idx, pose in enumerate(poses):
         groups[pose.subpocket].append(idx)
     return dict(groups)
-
-
-def alternatives_by_fragment(poses: list[Pose]) -> dict[int, list[int]]:
-    """For each shortlist index, the indices of that fragment's other poses.
-
-    Used by the coordinate-ascent polish, which re-chooses a slot's pose
-    without changing which fragment occupies it.
-    """
-    by_fragment: dict[str, list[int]] = defaultdict(list)
-    for idx, pose in enumerate(poses):
-        by_fragment[pose.fragment_id].append(idx)
-    return {idx: by_fragment[pose.fragment_id] for idx, pose in enumerate(poses)}

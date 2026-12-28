@@ -38,7 +38,6 @@ EXTRA_ARGV: dict[str, list[str]] = {
     "select show": ["--rank", "1"],
     "cache clear": ["--stage", "derived", "--yes"],
     "report build": ["--format", "json"],
-    "calibrate run": ["--trials", "2"],
 }
 
 
@@ -58,19 +57,10 @@ def _commands_with_dry_run() -> list[list[str]]:
     return out
 
 
-#: SQLite's write-ahead log and shared-memory files. Measured: opening a WAL
-#: database *read-only* creates both and leaves them behind, so they are not
-#: evidence that a command wrote anything -- they are what reading a WAL
-#: database costs. The database file itself, and every other path, is checked.
-_JOURNAL_SUFFIXES = ("-wal", "-shm")
-
-
 def _tree(root: Path) -> dict[str, Any]:
     """Every path under ``root``, with file contents hashed."""
     snapshot: dict[str, Any] = {}
     for path in sorted(root.rglob("*")):
-        if path.name.endswith(_JOURNAL_SUFFIXES):
-            continue
         key = str(path.relative_to(root))
         if path.is_dir():
             snapshot[key] = "dir"
@@ -127,7 +117,7 @@ def _state_prepared(workdir: Path, fixtures: Path) -> None:
         ).exit_code
         == 0
     )
-    assert run("library", "prepare", "--json").exit_code == 0
+    assert run("library", "prepare", "--jobs", "1", "--json").exit_code == 0
 
 
 def _state_with_poses(workdir: Path, fixtures: Path) -> None:
@@ -138,7 +128,8 @@ def _state_with_poses(workdir: Path, fixtures: Path) -> None:
     shutil.copy2(cache, workdir / "db" / "spolia.sqlite")
     _state_prepared(workdir, fixtures)
     rekey_pose_cache(workdir)
-    assert run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
+    result = run("select", "run", "--set-size", "3", "--per-subpocket", "8", "--json")
+    assert result.exit_code == result.json["exit_code"] == 0, result.stdout
 
 
 def _state_zero_byte_db(workdir: Path, fixtures: Path) -> None:

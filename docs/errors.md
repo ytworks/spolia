@@ -142,7 +142,7 @@ The command completed but produced nothing usable. **Agent action:** Relax the p
 
 Retryable: no
 
-Hint: No set of --set-size poses satisfies the hard constraints; details.max_feasible_k is the largest that does. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size.
+Hint: No set of --set-size poses satisfies the hard constraints; when known, details.max_feasible_k gives the upper limit. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size.
 
 ### `NO_FRAGMENTS_KEPT`
 
@@ -161,6 +161,12 @@ Hint: The filter matched no cached pose. Check the ids and the mode index agains
 Retryable: no
 
 Hint: No pose kept >=--min-in-pocket-frac of its heavy atoms inside the box. The box may be off-target or too small: ask the human to confirm the box center and size.
+
+### `NO_SUBPOCKETS`
+
+Retryable: no
+
+Hint: Ask the human to verify the box with spolia receptor ls --json. To supply regions explicitly, run spolia select run --subpockets file --subpockets-file <spheres.json> --json with voxel_coverage_weight set to zero.
 
 ## Exit 8 - `TIMEOUT`
 

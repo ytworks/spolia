@@ -29,54 +29,44 @@ README is the method.
 
 ## What a run produces
 
-One ranked set, as it appears in `report.json` (trimmed):
+The top-ranked set in a fixture run occupied three different regions and covered
+64.07% of the cavity voxels. Linking the three fragments would give an estimated
+36 heavy atoms, above the lead-like limit of 25. Here is the relevant part of
+`report.json`.
 
 ```json
 {
-  "score_per_fragment": 8.0848,
+  "score_per_fragment": 8.6325,
   "feasible": true,
   "fragments": [
-    {"smiles": "O=C(O)c1ccc(Cl)cc1",   "inter": -5.636, "ligand_efficiency": 0.5636, "subpocket": 1},
-    {"smiles": "c1ccc(-c2cc[nH]n2)cc1", "inter": -5.501, "ligand_efficiency": 0.5001, "subpocket": 1},
-    {"smiles": "c1ccc2ncccc2c1",        "inter": -6.905, "ligand_efficiency": 0.6905, "subpocket": 2}
+    {"smiles": "O=C(O)c1ccc(Cl)cc1", "inter": -5.738, "ligand_efficiency": 0.5738, "subpocket": 0},
+    {"smiles": "CC(C)(O)c1ccccc1", "inter": -5.229, "ligand_efficiency": 0.5229, "subpocket": 2},
+    {"smiles": "c1ccc2ncccc2c1", "inter": -7.031, "ligand_efficiency": 0.7031, "subpocket": 3}
   ],
-  "terms": {"quality_sum": 23.0545, "overlap_penalty": 0.8,
-            "subpocket_coverage": 1.0, "link_coverage": 0.5},
-  "geometry": {"clashes": 2, "min_centroid_dist": 7.241, "subpockets": [1, 1, 2]},
-  "implied_linked": {"heavy_atoms": 37, "approx_mw": 492.0, "lead_like_limit": 25,
+  "terms": {"quality_sum": 23.3974, "overlap_penalty": 0.0,
+            "subpocket_coverage": 1.0, "link_coverage": 1.0, "voxel_coverage": 0.6407},
+  "geometry": {"clashes": 2, "min_centroid_dist": 6.476, "subpockets": [0, 2, 3]},
+  "implied_linked": {"heavy_atoms": 36, "approx_mw": 479.0, "lead_like_limit": 25,
                      "exceeds_lead_like": true}
 }
 ```
 
-That record is the whole idea: three fragments, where each sits, what each
-contributes, and an explicit warning that linking them would give a 37-heavy-atom
-molecule — already above lead-like at k=3.
+**Measured on 2026-12-28** in the local Linux container using the 1IEP pocket
+and box in `docker/smoke.json`, with `fixtures/library/fragments40.smi`,
+`exhaustiveness = 16`, `set_size = 3`, `per_subpocket = 8` and seed 42.
 
-**Measured on 2026-12-10**, `main` at `4f90aff`, installed from source on a
-128-core host: `fixtures/library/fragments40.smi` docked into
-`fixtures/receptor/pocket.pdb` (a 1,154-atom 1IEP pocket) at `set_size = 3` and
-otherwise stock defaults.
+| Step | Observed result |
+|---|---|
+| Import and preparation | 40 entries, 10 filtered out, 30 unique ligands prepared, 1,154 receptor atoms |
+| Docking | 598 Vina poses, 0 failed ligands |
+| Selection | 93 poses rejected by `max_affinity`, 33 shortlisted, 31 in 4 of the 5 regions and 2 unassigned |
+| Search | 2,607 distinct points completed, 2,261 infeasible, 0 repaired, 30 diverse sets retained |
+| Report | Top 10 sets in JSON, Markdown and HTML |
 
-| Stage | Result | Time |
-|---|---|---|
-| `library import` | 40 read → **30 kept** (10 filtered: 5 under the heavy-atom floor, 3 on TPSA, 1 on logP, 1 on elements; 0 parse failures, 0 duplicates) | 0.1 s |
-| `library prepare` | 30 ligands embedded and written as PDBQT, 0 failures | 0.5 s |
-| `receptor prepare` | 1,154 atoms | 1.0 s |
-| `dock run` | 30 fragments → **594 poses**, 0 failures, 30 workers at 5.7 ligands/s (2.5 s of it computing affinity maps: 20 files, 29 MiB resident per worker) | 13 s |
-| `subpockets build` | **5 sub-pockets** found from the receptor, of which **2 hold any shortlisted pose** | — |
-| `select run` | 594 poses → 71 rejected on `max_affinity` → **32 shortlisted**; encoded space **4,960 points**, searched exhaustively (`optimality: proven`), 4,913 of 4,960 trials infeasible, **19 diverse sets** kept | 61 s |
-| `report build` | top 10 sets as `json` + `md` + `html` | 0.3 s |
-
-**76 s end to end, 471 MiB peak RSS.** Note where the time goes: docking 30
-fragments took 13 s, and proving optimality over 4,960 points took 61 s. Stage B
-is cheap *relative to re-docking*, not cheap in absolute terms.
-
-This run raises one warning, and it is worth reading rather than skipping:
-`FEWER_SUBPOCKETS_THAN_SET_SIZE` — only 2 of the 5 sub-pockets hold a
-shortlisted pose while `--set-size` is 3, so exclusivity could not be enforced
-and two fragments share sub-pocket 1 (visible as `"subpockets": [1, 1, 2]`
-above). On a small fixture that is the correct outcome, not a defect; on a real
-target it is the signal to lower `--set-size` or supply your own regions.
+The first invocation through docking took 125.2 s. The second reused those
+artifacts and took 2.3 s through reporting. These wall times include container
+startup and concurrent test load. The run checks the pipeline on one pocket.
+It does not measure prediction accuracy.
 
 ## Install
 
@@ -198,16 +188,37 @@ You now have a pipeline that runs. Where to go next:
                                                     receptor-plus-fragments PDB
 ```
 
-**Stage A** docks every fragment once and caches all poses. It is the expensive
-part and it runs once. **Stage B** selects the best k-fragment set from those
-cached poses with no re-docking, so changing a scoring weight or `--set-size`
-re-runs without touching the pose cache — 61 s on the fixture above, against 13 s
-of docking that does not have to happen again. On a real library that trade is
-minutes against hours.
+**Stage A** stores the poses for each distinct molecule. With `dedupe_by = "none"`,
+catalogue rows retain their source IDs and identical molecules share preparation
+and docking. Each ligand gets a deterministic seed. Workers load precomputed
+maps for each new seeded Vina instance. The worker reuses its Vinardo scorer
+for consensus. The default Zstandard compression applies to new coordinates.
+Existing raw rows stay readable, and schema v1 upgrades on write or via
+`spolia cache migrate`.
 
-Selection depends on **two** independent prerequisites, which is why this is a
-DAG and not a line: the pose cache, and the sub-pocket decomposition. Both come
-from stages you can run and inspect on their own.
+**Stage B** reuses stored poses when you change set size, weights or shortlist
+settings. Keep the same docking configuration for selection and export.
+
+**Consensus scoring.** With `--score-fn consensus`, Stage A rescores every saved
+Vina pose with Vinardo at its original coordinates. Stage B requires both
+scores to be finite. It excludes positive intermolecular scores from either
+engine and applies `max_affinity` to Vina and `min_in_pocket_frac` to the pose.
+For each engine it ranks ligand-efficiency-adjusted quality across all
+eligible poses in scope, before collapsing duplicates or building the shortlist.
+The worst and best ranks map to 0 and 1. Ties share their average rank and a
+single eligible pose gets 0.5. The mean of the two percentiles stays fixed
+through set scoring (`quality_method = "mean_percentile_rank"`).
+
+Consensus quality is relative to the eligible pool. Its 0–1 range changes
+the influence of the other terms at the same weights. The reports give
+`vina_ligand_efficiency` and `vinardo_ligand_efficiency` separately and leave
+`ligand_efficiency` null. Existing per-mode consensus caches remain usable.
+
+The per-fragment summary uses two different conventions. `best_inter` and
+`best_vina_ligand_efficiency` use Vina mode 0, ranked first by total score.
+`best_vinardo` and `best_vinardo_ligand_efficiency` use the lowest Vinardo
+intermolecular score across all rescored modes. These can refer to different
+poses. Use `describe --object dock` to compare scores on the same pose.
 
 ## How the set is chosen
 
@@ -215,54 +226,71 @@ The score of a set `S` of `k` poses, reported as `F(S)/k`:
 
 ```
 F(S) = Σ qᵢ(λ)                     pose quality, blended toward ligand efficiency
-     − w_c · Σᵢ<ⱼ Φ(i,j)           overlap, normalized by the smaller fragment
+     − w_c · Σᵢ<ⱼ Φ(i,j)           soft overlap, normalized by the smaller fragment
      + w_s · C_sub(S)              distinct sub-pockets occupied
      + w_l · C_link(S)             connectivity of the bridgeability graph
      + w_m · Σᵢ<ⱼ [contacts ≥ t]   merge mode only
-     + w_v · V(S)                  voxel union — computed and reported, weight 0
+     + w_v · V(S)                  fraction of cavity voxels covered, default weight 0
 ```
 
-Two of those terms carry most of the design. **Bridgeability** asks not only
-whether two fragments are 3-6 Å apart but whether the straight path between the
-closest heavy atoms is clear of the receptor — the occlusion check most tools
-omit, and the one that decides whether a linker could physically be built.
-**Voxel coverage** is computed, reported, and given weight 0 on purpose: under a
-non-overlap constraint the union equals the sum, so optimizing it degenerates
-into "pick the biggest fragments" and fights the ligand-efficiency
-normalization.
+**Geometry.** A bridge requires at least one heavy-atom pair 3–6 Å apart with
+a clear segment interior. This geometric check cannot establish synthetic
+feasibility. Hard clash mode rejects pairs above the clash allowance. Only
+soft mode applies the overlap penalty.
 
-Sub-pockets come from one of three routes. The default, `receptor`, voxelizes
-the box, erodes the free space, takes connected components and splits any lobe
-wider than ~6 Å — it is independent of the scoring function. `poses` clusters
-pose hot spots instead and is **circular by construction**: the hot spots come
-from the same scoring function being optimized. spolia says so in its own
-output. `file` takes your spheres.
+**Regions.** The default `receptor` route requires at least 20 of 26 directions
+to be blocked. Lower `--min-blocked-rays` for shallow pockets and inspect the
+result with `spolia subpockets build`. The method partitions each connected
+cavity using six-neighbour paths. Every retained voxel gets one label. Each
+region contains at least 20 voxels, and centres in the same cavity are at
+least 4.5 Å apart. A pose uses its centroid voxel's label, falling back to a
+centre within 3 Å outside the cavity. If more cavities survive than
+`--max-pockets` allows (default 8), raise the cap. That case and a missing
+cavity both return exit 7 for receptor-based selection.
 
-**Optuna is the only optimizer.** That makes one question unavoidable: how do
-you know the answer is good? Two ways, and spolia always reports which one you
-got.
+The `poses` route clusters score-dependent hot spots and `file` uses supplied
+spheres. Region coverage divides the number of distinct labels in a set by
+the smaller of k and the region count. Exclusivity depends on occupied regions.
+Voxel coverage always uses the entire retained receptor cavity, even at weight
+zero. If there is no cavity, the alternative routes return a warning and
+`null` for this metric. A positive voxel weight requires a cavity.
+The next command from `subpockets build` preserves the configured set size,
+method, sphere file and applicable grid settings, including on a cache hit.
 
-**When the encoded space is small enough, it is enumerated — and the encoding is
-what makes that possible.** Sub-pocket assignments are enumerated outside
-Optuna, pose choice is deliberately left out of the space, permutation symmetry
-is removed, and only the top `--per-subpocket` poses per region are considered.
-The fixture run above came to 4,960 points, well inside the default
-`--bruteforce-budget` of 150,000, so `--sampler auto` chose Optuna's
-`BruteForceSampler` and reported `optimality: proven`. The real work there is
-done by the encoding and by exhaustive search, not by a clever sampler.
+**Search.** The first region to pick a candidate rotates each round.
+Unassigned poses come last in each round and get half the per-region budget
+(rounded down, at least one). The per-fragment cap covers the entire
+shortlist. With `--sampler auto`,
+spolia enumerates the encoded combinations when they fit the default
+`--bruteforce-budget` of 150,000. Each point is recorded as an Optuna trial.
+`optimality: proven` requires a completed evaluation of every distinct
+encoded point, including infeasible ones. This proof applies **only to the
+shortlist**. Larger searches use TPE and report `not_proven`. Use
+`--compare` to compare TPE and random search with equal trial budgets,
+regardless of the main sampler. Check warnings about late
+improvements and ties with random search.
 
-**When it does not fit, you get `optimality: not_proven` and a warning saying
-so.** On this problem shape, at the sizes measured, TPE scored *identically to
-random search* — so `--compare` runs random as a control and warns when the
-sampler is not earning its budget. A third warning fires when the best set first
-appeared in the last tenth of the run, which means the search was still
-improving when it stopped. All three exit 0, so you must read `warnings[]`
-rather than trust the exit code.
+When the Python API uses persistent Optuna storage, resuming replays completed
+trials to validate their scores and restore the sampler sequence. The sampler,
+seed, startup count, Optuna version and selection inputs must match. Start a
+new study for older or incompatible histories. Saved poses remain reusable.
 
-Proven optimality is **within the shortlist, never within the library**. On the
-fixture that shortlist was 32 poses out of 594 docked — 16 per occupied
-sub-pocket, at most 3 per fragment, after 71 were rejected for being weaker than
-`max_affinity`. Every report states the shortlist it searched.
+**Listing and export.** `dock ls` and `dock export` use the full current
+library and docking parameters across shards. `dock ls` filters by status
+before counting and paging. Its default order uses `best_inter`, lowest first.
+
+`select show`, `select export` and `report build` accept a 16-digit lowercase
+hex ID or a full `blake2b:` key with 32 lowercase hex digits. An explicit key
+must match. Use the short ID for older files lacking a recorded full key.
+Without an explicit key these commands and `describe --object set` prefer the
+current configuration and warn when using the latest saved selection instead.
+Check `result.select_key` for the selection used. For
+`describe --object subpockets --id latest`, modification time determines the
+newest saved subpocket file.
+
+`report build --dry-run` lists all planned files including
+`report.manifest.json`. If `--no-include-poses` disables all requested
+formats, both preview and execution return exit 7 without writing files.
 
 ## Why these defaults
 
@@ -287,9 +315,11 @@ Details and the raw tables are in [`docs/benchmarks.md`](docs/benchmarks.md).
 
 ## Scientific caveats
 
-These are limitations of the method, not of the implementation, and all five are
-repeated in every report format:
+The JSON, Markdown and HTML reports include scientific caveats.
 
+- **Protonation matters.** Import neutralizes by default and does not predict
+  physiological pH states. To keep chosen charges, supply the desired species
+  and use `--no-neutralize`.
 - **The set score is not a predicted affinity.** Vina scores are not additive
   across separate ligands — each already carries its own desolvation and
   buried-surface terms, so summing them double-counts. The score ranks candidate
@@ -307,7 +337,7 @@ repeated in every report format:
 - **A fragment set is not one drug-like molecule.** At the median fragment size
   the scoring assumes (16 heavy atoms), linking k fragments with 3-atom linkers
   gives `16k + 3(k−1)` heavy atoms: 54 at k=3, 92 at k=5 (MW ~1220), against a
-  lead-like limit of 25. The fixture's best set implies 37 heavy atoms. Every
+  lead-like limit of 25. The fixture's top-ranked set implies 36 heavy atoms. Every
   report prints this. Read a set as a map of complementary sub-pocket hypotheses
   and growth vectors.
 - **The receptor is rigid**, so which sub-pockets exist is a property of the one
@@ -320,8 +350,7 @@ fragment as its own molecule, never a bonded product.
 
 ## Commands
 
-30 commands in 7 groups. Seven of them advance the pipeline, and this is the
-whole DAG:
+The pipeline exposes seven commands for running or inspecting its stages.
 
 | Command | Does | Needs | Gives |
 |---|---|---|---|
@@ -333,11 +362,10 @@ whole DAG:
 | `select run` | Find the best k-fragment sets from the cached poses | `poses_cached`, `subpockets_defined` | `sets_selected` |
 | `report build` | Build report artifacts from a selection | `sets_selected` | `report_built` |
 
-⏳ = long-running; background it and poll. `spolia run` chains all seven from a
-config file, and `spolia status` tells you which one is next — so you rarely
-invoke them by hand.
-
-The other 23 inspect, export, tune or clean up:
+⏳ marks long-running commands. `spolia run` executes **six stages**.
+Selection computes sub-pockets internally. `spolia subpockets build` is an
+optional inspection command. Its `poses` route also requires cached poses.
+Use `spolia status` to find the next command.
 
 | Group | Verbs | For |
 |---|---|---|
@@ -348,7 +376,6 @@ The other 23 inspect, export, tune or clean up:
 | `dock` | `status`, `ls`, `export` | progress while a run is in flight; per-fragment results with ligand efficiency; the best poses as a bonded SDF |
 | `select` | `ls`, `show`, `export` | selection runs; one set in full; one set as SDF, a receptor-plus-fragments complex, or a PyMOL script |
 | `cache` | `ls`, `stats`, `gc`, `clear`, `migrate` | what each stage holds; sizes plus the compute the pose cache represents; reclaim derived artifacts; clear a named stage; upgrade an older workdir |
-| `calibrate` | `run` | tune scoring weights against reference poses, scored on pose recovery rather than on score |
 
 Use `spolia describe --object {fragment,receptor,dock,set,run,subpockets} --id <id>`
 rather than stitching a record together from several `ls` calls.
@@ -358,6 +385,25 @@ Every flag, type, default and `affects_cache_key` lives in
 `spolia schema --json`. Do not parse `--help`.
 
 ## Configuration
+
+Receptor preparation selects a 1-based model in file order and optional chains
+from PDB or mmCIF. Output chain IDs must fit one PDB character. Waters and
+other hetero residues are removed unless requested via `keep_waters` or
+`keep_hetero`. For alternate sites, `first` selects the first per residue
+and `none` keeps only common atoms. The supported workflow uses a rigid receptor,
+one ligand conformer and a fixed set size.
+
+When updating an earlier configuration, remove `num_confs` (including the old
+`num_confs = 1` template line) and `prune_rms` from `[library.prepare]`,
+`flex_residue` from `[receptor]`, `set_size_max` from `[select]` and `vina_bin`
+from `[dock]`. `doctor` finds the Vina executable on `PATH`. Remove any
+`SPOLIA_VINA_BIN` override. Previously prepared rigid receptors and ligands
+keep their cache keys. The experimental `calibrate` command has been removed
+from v0.1. Existing output files are left in place.
+
+`dock.retries` counts additional attempts. `dock.max_failures = 0` disables
+the absolute limit while the failure-rate threshold and on-error policy still apply.
+`select.n_startup_trials` controls the initial random trials of TPE.
 
 `spolia config init` writes a `spolia.toml` that documents itself. Abridged, as
 generated:
@@ -386,7 +432,9 @@ energy_range = 5.0        # not Vina's default 3.0
 [select]
 set_size = 3
 sampler = "auto"          # exhaustive when the space fits, else TPE
-per_subpocket = 16        # keeps the space inside --bruteforce-budget
+per_subpocket = 16        # lower to reduce the search space
+min_blocked_rays = 20     # out of 26 directions, lower for shallower cavities
+max_pockets = 8           # upper bound for receptor-derived regions
 top_k = 30                # never a single winning set
 
 [select.score]
@@ -402,7 +450,13 @@ The ten sections are `project`, `library.import`, `library.prepare`, `receptor`,
 Every option in `spolia schema --json` carries `affects_cache_key`. Changing one
 where that is true invalidates cached work; for `dock run` that can mean hours
 of re-docking. The Stage B options — scoring weights, `--set-size`, `--mode`,
-`--sampler` — deliberately do not affect the docking cache.
+`--sampler` and `--compare` — preserve the docking cache.
+
+A selection records its receptor, box and the generation of each referenced
+dock. If a dock was replaced or an older selection lacks this information,
+you can still read the numerical report with a warning. Run
+`spolia select run --json` with the intended configuration to regenerate the
+selection from stored poses before exporting structures.
 
 ## Driving spolia from an agent
 
@@ -471,8 +525,7 @@ every error hint names a command you can really run
 (`test_dry_run_purity.py`), no code path returns an internal error
 (`test_no_internal_errors.py`), the `status` loop terminates
 (`test_status_loop.py`), and the generated docs cannot drift from the code
-(`test_schema_drift.py`, plus a required CI gate). That is 318 test functions,
-777 cases with parametrization, across Python 3.11, 3.12 and 3.13, with a
+(`test_schema_drift.py`, plus a required CI gate). CI runs on Python 3.11, 3.12 and 3.13, with a
 coverage floor enforced on `src/spolia/{cli,core,config}`. mypy runs advisory.
 
 If you are sending a patch:

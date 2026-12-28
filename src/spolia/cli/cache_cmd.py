@@ -86,7 +86,7 @@ def stats_body(ctx: Ctx) -> Envelope:
     survey = _survey(ctx)
     counts: dict[str, Any] = {}
     path = ctx.workdir.db
-    con = db.reader(path)
+    con = db.reader(path, snapshot=ctx.dry_run)
     if con is not None:
         try:
             for table in ("docks", "poses", "runs"):
@@ -269,22 +269,30 @@ def migrate_body(ctx: Ctx) -> Envelope:
         return env
 
     db_version: int | None = None
-    if db.is_initialized(ctx.workdir.db):
+    upgrade_db = False
+    con = db.reader(ctx.workdir.db, snapshot=ctx.dry_run)
+    if con is not None:
         # Reading, under --dry-run and otherwise: a writable connection
         # applies the schema and checkpoints on close, which is a change to
         # the workdir. Either way the read refuses a database written by a
         # newer spolia, so the preview and the real run agree.
-        con = db.reader(ctx.workdir.db) if ctx.dry_run else db.connect(ctx.workdir.db)
-        assert con is not None  # is_initialized said so
         try:
             row = con.execute(
                 "SELECT value FROM meta WHERE key='schema_version'"
             ).fetchone()
             db_version = int(row["value"]) if row else None
-            actions.append(f"database schema verified at version {db_version}")
+            upgrade_db = db_version != db.SCHEMA_VERSION
         finally:
             con.close()
+        if upgrade_db:
+            actions.append(f"database schema {db_version} -> {db.SCHEMA_VERSION}")
+            if not ctx.dry_run:
+                db.connect(ctx.workdir.db).close()
+                db_version = db.SCHEMA_VERSION
+        else:
+            actions.append(f"database schema verified at version {db_version}")
     elif ctx.workdir.db.exists():
+        upgrade_db = True
         # A file that is not a database yet -- what an interrupted first write
         # leaves behind. The real run initializes it; the preview says so and
         # leaves the file exactly as it found it.
@@ -304,7 +312,7 @@ def migrate_body(ctx: Ctx) -> Envelope:
         if not ctx.dry_run:
             ctx.workdir.version_file.write_text(WORKDIR_FORMAT_VERSION + "\n")
         actions.append(f"workdir format {found} -> {WORKDIR_FORMAT_VERSION}")
-    else:
+    elif not upgrade_db:
         env.status = Status.NOOP
 
     env.result = {

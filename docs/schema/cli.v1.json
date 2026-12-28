@@ -50,7 +50,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -287,7 +287,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -514,7 +514,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -731,7 +731,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -948,7 +948,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -1116,263 +1116,6 @@
       "summary": "Cache sizes plus database counts and the compute the pose cache represents."
     },
     {
-      "command": "spolia calibrate run",
-      "idempotent": true,
-      "long_running": false,
-      "options": [
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "help": "JSON of known bound poses to score recovery against.",
-          "name": "--benchmark",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "env": "SPOLIA_CONFIG",
-          "help": "Config file (TOML or JSON). '-' reads JSON from stdin.",
-          "name": "--config",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Validate and plan; write nothing at all.",
-          "name": "--dry-run",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Ignore the cache for this command's stage only.",
-          "name": "--force",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Map exit 10 (PARTIAL) to 0.",
-          "name": "--ignore-failures",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
-          "name": "--ignore-tool-versions",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "env": "SPOLIA_JOBS",
-          "help": "Worker processes; 0 = auto (cgroup-aware).",
-          "name": "--jobs",
-          "repeatable": false,
-          "required": false,
-          "type": "integer"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Force one JSON envelope on stdout.",
-          "name": "--json",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "enum": [
-            "text",
-            "json"
-          ],
-          "help": "Progress format on stderr. 'json' emits one JSON object per line, which is what to parse when polling a long run. Defaults to json whenever stdout is json.",
-          "name": "--log-format",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "help": "Where to write calibration.json.",
-          "name": "--out",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": "auto",
-          "enum": [
-            "auto",
-            "json",
-            "text"
-          ],
-          "env": "SPOLIA_OUTPUT",
-          "help": "'auto' emits JSON whenever stdout is not a TTY.",
-          "name": "--output",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Indent the JSON envelope.",
-          "name": "--pretty",
-          "negation": [
-            "--no-pretty"
-          ],
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [
-            "-q"
-          ],
-          "default": 0,
-          "help": "-q errors only on stderr, -qq silent.",
-          "minimum": 0,
-          "name": "--quiet",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": "1",
-          "help": "Pin the stdout envelope contract.",
-          "name": "--schema-version",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "help": "Base random seed (default 42).",
-          "name": "--seed",
-          "repeatable": false,
-          "required": false,
-          "type": "integer"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Force human-readable output (never parse this).",
-          "name": "--text",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "help": "Whole-command wall clock in seconds; 0 = unlimited.",
-          "name": "--timeout",
-          "repeatable": false,
-          "required": false,
-          "type": "number"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": 100,
-          "help": "Optuna trial budget.",
-          "name": "--trials",
-          "repeatable": false,
-          "required": false,
-          "type": "integer"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "help": "Parameter to tune (repeatable); defaults to the high-leverage set.",
-          "name": "--tune",
-          "repeatable": true,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [
-            "-v"
-          ],
-          "default": 0,
-          "help": "-v debug, -vv trace (stderr only).",
-          "minimum": 0,
-          "name": "--verbose",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": null,
-          "env": "SPOLIA_WORKDIR",
-          "help": "Project directory (default: $SPOLIA_WORKDIR, else '.').",
-          "name": "--workdir",
-          "repeatable": false,
-          "required": false,
-          "type": "string"
-        },
-        {
-          "affects_cache_key": false,
-          "aliases": [],
-          "default": false,
-          "help": "Confirm a destructive action that would discard cache.",
-          "name": "--yes",
-          "repeatable": false,
-          "required": false,
-          "type": "boolean"
-        }
-      ],
-      "path": [
-        "calibrate",
-        "run"
-      ],
-      "provides": [],
-      "requires": [],
-      "stage": null,
-      "summary": "Tune scoring weights and cutoffs to maximize pose recovery."
-    },
-    {
       "command": "spolia config init",
       "idempotent": true,
       "long_running": false,
@@ -1452,7 +1195,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -1729,7 +1472,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -1946,7 +1689,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -2153,7 +1896,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": null,
-          "help": "Its identifier; for a set, its rank.",
+          "help": "Use the rank for a set. For subpockets, use a selection key or latest by modification time.",
           "name": "--id",
           "repeatable": false,
           "required": true,
@@ -2173,7 +1916,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -2417,7 +2160,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -2612,7 +2355,7 @@
       "provides": [],
       "requires": [],
       "stage": null,
-      "summary": "Export docked poses as a bonded SDF."
+      "summary": "Export poses from the configured library and dock settings as a bonded SDF."
     },
     {
       "command": "spolia dock ls",
@@ -2664,7 +2407,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -2796,7 +2539,7 @@
             "fragment-id",
             "modes"
           ],
-          "help": "Sort order; 'score' is best intermolecular score first.",
+          "help": "Score orders by mode 0 intermolecular score, lowest first.",
           "name": "--sort-by",
           "repeatable": false,
           "required": false,
@@ -2810,7 +2553,7 @@
             "ok",
             "failed"
           ],
-          "help": "Filter by outcome.",
+          "help": "Filter before counting and paging. Failed includes every non-ok outcome.",
           "name": "--status",
           "repeatable": false,
           "required": false,
@@ -2878,7 +2621,7 @@
       "provides": [],
       "requires": [],
       "stage": null,
-      "summary": "List per-fragment docking results with ligand efficiency."
+      "summary": "List per-fragment results for the current library and docking parameters."
     },
     {
       "command": "spolia dock run",
@@ -2894,6 +2637,19 @@
           "repeatable": false,
           "required": false,
           "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Use Zstandard for newly stored pose coordinates.",
+          "name": "--compress-poses",
+          "negation": [
+            "--no-compress-poses"
+          ],
+          "repeatable": false,
+          "required": false,
+          "type": "boolean"
         },
         {
           "affects_cache_key": false,
@@ -2970,10 +2726,10 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -3033,6 +2789,16 @@
           "repeatable": false,
           "required": false,
           "type": "number"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
+          "default": null,
+          "help": "Exit 10 above this many final failures (0 disables).",
+          "name": "--max-failures",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
         },
         {
           "affects_cache_key": false,
@@ -3146,6 +2912,16 @@
         {
           "affects_cache_key": false,
           "aliases": [],
+          "default": null,
+          "help": "Additional attempts per failed ligand.",
+          "name": "--retries",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": false,
+          "aliases": [],
           "default": "1",
           "help": "Pin the stdout envelope contract.",
           "name": "--schema-version",
@@ -3162,7 +2938,7 @@
             "vinardo",
             "consensus"
           ],
-          "help": "Scoring function; 'consensus' also records a Vinardo score per fragment.",
+          "help": "Consensus ranks fixed poses by the mean of their Vina and Vinardo quality percentiles.",
           "name": "--score-fn",
           "repeatable": false,
           "required": false,
@@ -3332,7 +3108,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -3549,7 +3325,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -3871,7 +3647,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -4267,7 +4043,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -4545,10 +4321,10 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -4625,16 +4401,6 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": true,
-          "aliases": [],
-          "default": null,
-          "help": "Conformers per ligand; Vina samples torsions itself.",
-          "name": "--num-confs",
-          "repeatable": false,
-          "required": false,
-          "type": "integer"
-        },
-        {
           "affects_cache_key": false,
           "aliases": [],
           "default": null,
@@ -4676,16 +4442,6 @@
           "repeatable": false,
           "required": false,
           "type": "boolean"
-        },
-        {
-          "affects_cache_key": true,
-          "aliases": [],
-          "default": null,
-          "help": "RMS pruning threshold (only with --num-confs > 1).",
-          "name": "--prune-rms",
-          "repeatable": false,
-          "required": false,
-          "type": "number"
         },
         {
           "affects_cache_key": false,
@@ -4861,7 +4617,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -5034,7 +4790,7 @@
       "long_running": false,
       "options": [
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Extra Meeko residue template, as a JSON path or RESNAME:file.sdf (repeatable).",
@@ -5126,7 +4882,7 @@
           "type": "string"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Drop every residue Meeko cannot template. Cannot help a mid-chain residue; prefer --delete-residue.",
@@ -5139,7 +4895,7 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Drop unmatched residues more than this many Angstrom outside the box, still failing on ones near it.",
@@ -5169,16 +4925,6 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": true,
-          "aliases": [],
-          "default": null,
-          "help": "Make this residue flexible, as CHAIN:RESNUM (repeatable).",
-          "name": "--flex-residue",
-          "repeatable": true,
-          "required": false,
-          "type": "string"
-        },
-        {
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
@@ -5199,10 +4945,10 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -5265,6 +5011,16 @@
           "repeatable": false,
           "required": false,
           "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Receptor model number (1-based).",
+          "name": "--model",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
         },
         {
           "affects_cache_key": false,
@@ -5525,7 +5281,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -5655,7 +5411,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": null,
-          "help": "Report a specific selection run.",
+          "help": "Use the 16-digit lowercase hex selection ID or its full blake2b: key (32 lowercase hex digits). Older selections support the short ID only.",
           "name": "--select-key",
           "repeatable": false,
           "required": false,
@@ -5747,7 +5503,7 @@
         "sets_selected"
       ],
       "stage": "report",
-      "summary": "Build report artifacts from the latest (or a named) selection."
+      "summary": "Build reports for a named or current selection, warning on fallback to the latest."
     },
     {
       "command": "spolia run",
@@ -5832,10 +5588,10 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -6049,7 +5805,7 @@
       "provides": [],
       "requires": [],
       "stage": null,
-      "summary": "Run the whole pipeline from a config file."
+      "summary": "Run six stages from a config file. Selection builds sub-pockets internally."
     },
     {
       "command": "spolia schema",
@@ -6125,7 +5881,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -6356,7 +6112,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -6483,7 +6239,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": null,
-          "help": "A specific selection run.",
+          "help": "Use the 16-digit lowercase hex selection ID or its full blake2b: key (32 lowercase hex digits). Older selections support the short ID only.",
           "name": "--select-key",
           "repeatable": false,
           "required": false,
@@ -6551,7 +6307,7 @@
       "provides": [],
       "requires": [],
       "stage": null,
-      "summary": "Export one fragment set for a viewer."
+      "summary": "Export a set from a named or current selection, warning on fallback to the latest."
     },
     {
       "command": "spolia select ls",
@@ -6603,7 +6359,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -6786,7 +6542,7 @@
       "long_running": false,
       "options": [
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Space size below which 'auto' searches exhaustively.",
@@ -6820,10 +6576,10 @@
           "type": "string"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Also run random search as a control and report the gap.",
+          "help": "Compare TPE and random search on this shortlist and report the gap.",
           "name": "--compare",
           "repeatable": false,
           "required": false,
@@ -6841,7 +6597,7 @@
           "type": "string"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Sets sharing more than this fraction of fragments are duplicates.",
@@ -6881,10 +6637,10 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -6981,7 +6737,7 @@
           "type": "integer"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Cap the implied linked size; 0 = off but always reported.",
@@ -6994,7 +6750,17 @@
           "affects_cache_key": true,
           "aliases": [],
           "default": null,
-          "help": "Stops one fragment owning a sub-pocket bucket.",
+          "help": "Maximum receptor-derived sub-pockets (default 8).",
+          "name": "--max-pockets",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum poses per fragment across the entire shortlist.",
           "name": "--max-poses-per-fragment",
           "repeatable": false,
           "required": false,
@@ -7009,6 +6775,16 @@
           "repeatable": false,
           "required": false,
           "type": "number"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Blocked directions required for cavity voxels (1-26, default 20).",
+          "name": "--min-blocked-rays",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
         },
         {
           "affects_cache_key": true,
@@ -7043,6 +6819,16 @@
           "repeatable": false,
           "required": false,
           "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Initial random trials for the TPE sampler.",
+          "name": "--n-startup-trials",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
         },
         {
           "affects_cache_key": false,
@@ -7114,7 +6900,6 @@
             "auto",
             "bruteforce",
             "tpe",
-            "nsga2",
             "random"
           ],
           "help": "Optuna sampler. 'auto' uses exhaustive search when the space fits --bruteforce-budget.",
@@ -7147,7 +6932,7 @@
           "affects_cache_key": true,
           "aliases": [],
           "default": null,
-          "help": "Fragments per set (3-5). Fixed by you, not optimized.",
+          "help": "Fixed number of fragments per set (2-8).",
           "name": "--set-size",
           "repeatable": false,
           "required": false,
@@ -7202,7 +6987,7 @@
           "type": "string"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "JSON spheres for --subpockets file.",
@@ -7232,7 +7017,7 @@
           "type": "number"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": null,
           "help": "Diverse sets to return; never just one.",
@@ -7360,7 +7145,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -7477,7 +7262,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": null,
-          "help": "A specific selection run.",
+          "help": "Use the 16-digit lowercase hex selection ID or its full blake2b: key (32 lowercase hex digits). Older selections support the short ID only.",
           "name": "--select-key",
           "repeatable": false,
           "required": false,
@@ -7545,7 +7330,7 @@
       "provides": [],
       "requires": [],
       "stage": null,
-      "summary": "Show one fragment set in full."
+      "summary": "Show a set from a named or current selection, warning on fallback to the latest."
     },
     {
       "command": "spolia status",
@@ -7597,7 +7382,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -7810,10 +7595,10 @@
           "type": "boolean"
         },
         {
-          "affects_cache_key": false,
+          "affects_cache_key": true,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -7853,6 +7638,26 @@
           "repeatable": false,
           "required": false,
           "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Maximum receptor-derived sub-pockets (default 8).",
+          "name": "--max-pockets",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Blocked directions required for cavity voxels (1-26, default 20).",
+          "name": "--min-blocked-rays",
+          "repeatable": false,
+          "required": false,
+          "type": "integer"
         },
         {
           "affects_cache_key": false,
@@ -7917,6 +7722,31 @@
           "type": "integer"
         },
         {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "enum": [
+            "receptor",
+            "poses",
+            "file"
+          ],
+          "help": "Source of sub-pocket definitions.",
+          "name": "--subpockets",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "User-supplied sphere definitions.",
+          "name": "--subpockets-file",
+          "repeatable": false,
+          "required": false,
+          "type": "string"
+        },
+        {
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
@@ -7948,6 +7778,16 @@
           "repeatable": false,
           "required": false,
           "type": "string"
+        },
+        {
+          "affects_cache_key": true,
+          "aliases": [],
+          "default": null,
+          "help": "Grid spacing in Angstrom.",
+          "name": "--voxel-spacing",
+          "repeatable": false,
+          "required": false,
+          "type": "number"
         },
         {
           "affects_cache_key": false,
@@ -8034,7 +7874,7 @@
           "affects_cache_key": false,
           "aliases": [],
           "default": false,
-          "help": "Exclude rdkit/meeko/vina versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+          "help": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
           "name": "--ignore-tool-versions",
           "repeatable": false,
           "required": false,
@@ -8389,6 +8229,7 @@
             },
             "compress_poses": {
               "default": true,
+              "description": "Compress newly stored coordinates with Zstandard.",
               "title": "Compress Poses",
               "type": "boolean"
             },
@@ -8435,6 +8276,7 @@
             },
             "max_failures": {
               "default": 0,
+              "description": "Maximum terminal failures before exit 10. Zero disables this limit.",
               "minimum": 0,
               "title": "Max Failures",
               "type": "integer"
@@ -8487,12 +8329,14 @@
             },
             "retries": {
               "default": 1,
+              "description": "Additional attempts per failed dock.",
               "minimum": 0,
               "title": "Retries",
               "type": "integer"
             },
             "score_fn": {
               "default": "vina",
+              "description": "Consensus rescores fixed Vina poses with Vinardo, excludes repulsive poses and averages the two quality percentile ranks before shortlisting.",
               "enum": [
                 "vina",
                 "vinardo",
@@ -8530,18 +8374,6 @@
               "exclusiveMinimum": 0,
               "title": "Timeout Per Dock",
               "type": "number"
-            },
-            "vina_bin": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Vina Bin"
             }
           },
           "title": "DockConfig",
@@ -8681,6 +8513,7 @@
             },
             "neutralize": {
               "default": true,
+              "description": "Neutralize where possible. No pH-dependent protonation is performed.",
               "title": "Neutralize",
               "type": "boolean"
             },
@@ -8789,12 +8622,6 @@
               "title": "Name",
               "type": "string"
             },
-            "num_confs": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Num Confs",
-              "type": "integer"
-            },
             "on_error": {
               "default": "skip",
               "enum": [
@@ -8803,12 +8630,6 @@
               ],
               "title": "On Error",
               "type": "string"
-            },
-            "prune_rms": {
-              "default": 0.5,
-              "minimum": 0,
-              "title": "Prune Rms",
-              "type": "number"
             },
             "rigid_macrocycles": {
               "default": false,
@@ -8830,7 +8651,7 @@
           "properties": {
             "ignore_tool_versions": {
               "default": false,
-              "description": "Exclude rdkit/meeko/vina versions from cache keys so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
+              "description": "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys so a dependency upgrade does not orphan an expensive docking cache. Adds a permanent TOOL_VERSION_MISMATCH warning.",
               "title": "Ignore Tool Versions",
               "type": "boolean"
             },
@@ -8928,13 +8749,6 @@
                 "type": "string"
               },
               "title": "Delete Residues",
-              "type": "array"
-            },
-            "flex_residue": {
-              "items": {
-                "type": "string"
-              },
-              "title": "Flex Residue",
               "type": "array"
             },
             "keep_hetero": {
@@ -9103,7 +8917,7 @@
             },
             "compare": {
               "default": false,
-              "description": "Also run random search on the same shortlist. TPE has been measured scoring identically to random on this problem shape, so the control is the only way to know.",
+              "description": "Compare TPE and random search on the same shortlist with equal trial budgets.",
               "title": "Compare",
               "type": "boolean"
             },
@@ -9117,10 +8931,25 @@
               "title": "Diversity Jaccard",
               "type": "number"
             },
+            "max_pockets": {
+              "default": 8,
+              "description": "Maximum number of receptor-derived sub-pockets.",
+              "minimum": 1,
+              "title": "Max Pockets",
+              "type": "integer"
+            },
             "max_poses_per_fragment": {
               "default": 3,
               "minimum": 1,
               "title": "Max Poses Per Fragment",
+              "type": "integer"
+            },
+            "min_blocked_rays": {
+              "default": 20,
+              "description": "Minimum blocked directions out of 26 for a cavity voxel.",
+              "maximum": 26,
+              "minimum": 1,
+              "title": "Min Blocked Rays",
               "type": "integer"
             },
             "mode": {
@@ -9140,7 +8969,7 @@
             },
             "per_subpocket": {
               "default": 16,
-              "description": "Poses kept per sub-pocket. 16 (not 64) keeps the encoded space inside --bruteforce-budget so optimality can be proven; raising it searches wider but forfeits the proof.",
+              "description": "Maximum poses per sub-pocket. Smaller shortlists make it more likely that the search fits --bruteforce-budget.",
               "minimum": 1,
               "title": "Per Subpocket",
               "type": "integer"
@@ -9152,7 +8981,6 @@
                 "auto",
                 "bruteforce",
                 "tpe",
-                "nsga2",
                 "random"
               ],
               "title": "Sampler",
@@ -9167,20 +8995,6 @@
               "minimum": 2,
               "title": "Set Size",
               "type": "integer"
-            },
-            "set_size_max": {
-              "anyOf": [
-                {
-                  "maximum": 8,
-                  "minimum": 2,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Set Size Max"
             },
             "shortlist_size": {
               "default": 512,
@@ -9380,7 +9194,7 @@
       "code": "NO_FEASIBLE_SET",
       "exit_code": 7,
       "exit_name": "NO_RESULTS",
-      "hint_template": "No set of --set-size poses satisfies the hard constraints; details.max_feasible_k is the largest that does. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size.",
+      "hint_template": "No set of --set-size poses satisfies the hard constraints; when known, details.max_feasible_k gives the upper limit. Lower --set-size to that value, or relax with --clash-mode soft, --no-subpocket-exclusive, or a larger --shortlist-size.",
       "retryable": false
     },
     {
@@ -9402,6 +9216,13 @@
       "exit_code": 7,
       "exit_name": "NO_RESULTS",
       "hint_template": "No pose kept >=--min-in-pocket-frac of its heavy atoms inside the box. The box may be off-target or too small: ask the human to confirm the box center and size.",
+      "retryable": false
+    },
+    {
+      "code": "NO_SUBPOCKETS",
+      "exit_code": 7,
+      "exit_name": "NO_RESULTS",
+      "hint_template": "Ask the human to verify the box with spolia receptor ls --json. To supply regions explicitly, run spolia select run --subpockets file --subpockets-file <spheres.json> --json with voxel_coverage_weight set to zero.",
       "retryable": false
     },
     {
@@ -9619,6 +9440,7 @@
     {
       "command": "subpockets build",
       "idempotent": true,
+      "implicit_in": "select",
       "long_running": false,
       "name": "subpockets",
       "provides": [

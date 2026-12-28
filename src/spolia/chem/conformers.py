@@ -40,7 +40,7 @@ def _etkdg(version: int, seed: int, params: EmbedParams) -> Any:
         2: rdDistGeom.ETKDGv2,
         3: rdDistGeom.ETKDGv3,
     }[version]
-    ps = factory()
+    ps: Any = factory()  # RDKit exposes mutable parameters through its C++ bindings.
     ps.randomSeed = seed
     ps.maxIterations = params.embed_max_iters
     ps.useRandomCoords = False

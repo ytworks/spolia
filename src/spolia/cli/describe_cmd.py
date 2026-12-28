@@ -20,21 +20,37 @@ OBJECTS = ("fragment", "receptor", "dock", "set", "run", "subpockets")
 def body(ctx: Ctx, *, object_: str, identifier: str) -> Envelope:
     from spolia.core.errors import InvalidArgument
 
-    env = ctx.envelope()
     if object_ not in OBJECTS:
         raise InvalidArgument(
             f"Unknown object {object_!r}.",
             details={"object": object_, "available": list(OBJECTS)},
         )
+    if object_ == "set":
+        from spolia.cli.select_cmd import show_body
+
+        try:
+            rank = int(identifier)
+        except ValueError:
+            raise InvalidArgument(
+                f"A set is addressed by its rank, so --id must be a number, not {identifier!r}."
+            ) from None
+        env = show_body(ctx, rank=rank, select_key=None)
+        env.result = {"object": object_, "id": identifier, **(env.result or {})}
+        return env
+
+    env = ctx.envelope()
     handler = {
         "fragment": _fragment,
         "receptor": _receptor,
         "dock": _dock,
-        "set": _set,
         "run": _run,
         "subpockets": _subpockets,
     }[object_]
     env.result = {"object": object_, "id": identifier, **handler(ctx, identifier)}
+    if env.result.get("dock") or env.result.get("docks"):
+        from spolia.scoring import DOCK_SCORE_NOTE
+
+        env.result["score_note"] = DOCK_SCORE_NOTE
     return env
 
 
@@ -55,6 +71,7 @@ def _fragment(ctx: Ctx, identifier: str) -> dict[str, Any]:
     from spolia.core import db
     from spolia.core.hashing import ligand_key
     from spolia.core.provenance import key_tool_versions
+    from spolia.scoring import dock_efficiencies
 
     library = ctx.config.library_import.name
     manifest_path = ctx.workdir.library_manifest(library)
@@ -101,7 +118,7 @@ def _fragment(ctx: Ctx, identifier: str) -> dict[str, Any]:
         },
         "docks": [],
     }
-    con = db.reader(ctx.workdir.db)
+    con = db.reader(ctx.workdir.db, snapshot=ctx.dry_run)
     if con is not None:
         try:
             out["docks"] = [
@@ -130,10 +147,11 @@ def _fragment(ctx: Ctx, identifier: str) -> dict[str, Any]:
         finally:
             con.close()
     for dock in out["docks"]:
-        if dock.get("best_inter") is not None and dock.get("heavy_atoms"):
-            dock["ligand_efficiency"] = round(
-                -dock["best_inter"] / dock["heavy_atoms"], 4
+        dock.update(
+            dock_efficiencies(
+                dock["best_inter"], dock["best_vinardo"], dock["heavy_atoms"]
             )
+        )
     return out
 
 
@@ -159,8 +177,9 @@ def _receptor(ctx: Ctx, identifier: str) -> dict[str, Any]:
 
 def _dock(ctx: Ctx, identifier: str) -> dict[str, Any]:
     from spolia.core import db
+    from spolia.scoring import dock_efficiencies
 
-    con = db.reader(ctx.workdir.db)
+    con = db.reader(ctx.workdir.db, snapshot=ctx.dry_run)
     if con is None:
         _not_found(ctx, "dock", identifier, "Run: spolia dock run --json")
     assert con is not None  # _not_found raises
@@ -196,48 +215,17 @@ def _dock(ctx: Ctx, identifier: str) -> dict[str, Any]:
         ]
     finally:
         con.close()
-    return {"dock": dict(row), "poses": poses}
-
-
-def _set(ctx: Ctx, identifier: str) -> dict[str, Any]:
-    """A fragment set, addressed by rank within the latest selection."""
-    from spolia.cli.select_cmd import _latest_sets
-
-    path = _latest_sets(ctx, None)
-    if path is None:
-        _not_found(ctx, "set", identifier, "Run: spolia select run --json")
-        return {}
-    payload = json.loads(path.read_text())
-    sets = payload.get("sets", [])
-    try:
-        rank = int(identifier)
-    except ValueError:
-        from spolia.core.errors import InvalidArgument
-
-        raise InvalidArgument(
-            f"A set is addressed by its rank, so --id must be a number, not "
-            f"{identifier!r}.",
-            details={"available_ranks": list(range(1, len(sets) + 1))},
-        ) from None
-    if not 1 <= rank <= len(sets):
-        from spolia.core.errors import InvalidArgument
-
-        raise InvalidArgument(
-            f"Rank {rank} is out of range; {len(sets)} set(s) are available.",
-            details={"rank": rank, "available": len(sets)},
-        )
-    return {
-        "select_key": path.parent.name,
-        "rank": rank,
-        "set": sets[rank - 1],
-        "search": payload.get("search", {}),
-    }
+    dock = dict(row)
+    dock.update(
+        dock_efficiencies(dock["best_inter"], dock["best_vinardo"], dock["heavy_atoms"])
+    )
+    return {"dock": dock, "poses": poses}
 
 
 def _run(ctx: Ctx, identifier: str) -> dict[str, Any]:
     from spolia.core import db
 
-    con = db.reader(ctx.workdir.db)
+    con = db.reader(ctx.workdir.db, snapshot=ctx.dry_run)
     if con is None:
         _not_found(ctx, "run", identifier, "Run: spolia dock run --json")
     assert con is not None  # _not_found raises
@@ -259,13 +247,14 @@ def _run(ctx: Ctx, identifier: str) -> dict[str, Any]:
 def _subpockets(ctx: Ctx, identifier: str) -> dict[str, Any]:
     from spolia.subpockets import Subpockets
 
-    root = ctx.workdir.root / "results" / "select"
-    candidates = sorted(root.glob("*/subpockets.json")) if root.is_dir() else []
-    chosen = next(
-        (p for p in candidates if identifier in {p.parent.name, "latest"}),
-        candidates[-1] if candidates and identifier == "latest" else None,
-    )
-    if chosen is None:
+    chosen = None
+    if identifier == "latest":
+        candidates = ctx.workdir.selection_files("subpockets.json")
+        if candidates:
+            chosen = candidates[0]
+    elif ctx.workdir.read_selection(identifier) is not None:
+        chosen = ctx.workdir.select_dir(identifier) / "subpockets.json"
+    if chosen is None or not chosen.is_file():
         _not_found(
             ctx,
             "subpockets",

@@ -44,7 +44,7 @@ test -s "$WORK/db/spolia.sqlite" || { echo "no pose database was written"; exit 
 report="$(find "$WORK/reports" -name report.json -print -quit)"
 test -n "$report" || { echo "no report was written"; exit 1; }
 
-owner="$(stat -c '%u' "$WORK/db/spolia.sqlite")"
+owner="$(python3 -c 'import os, sys; print(os.stat(sys.argv[1]).st_uid)' "$WORK/db/spolia.sqlite")"
 if [ "$owner" != "$(id -u)" ]; then
   echo "artifacts are owned by uid $owner, not $(id -u): a bind mount would be unusable"
   exit 1

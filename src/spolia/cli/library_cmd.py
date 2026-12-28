@@ -43,7 +43,7 @@ def import_body(ctx: Ctx) -> Envelope:
             "created_at": existing.created_at,
         }
         env.add_artifact("manifest", str(manifest_path))
-        _suggest_next(env, name, kept)
+        _suggest_next(env, name, existing.counts.get("unique_fragments", kept))
         return env
 
     if ctx.dry_run:
@@ -97,7 +97,7 @@ def import_body(ctx: Ctx) -> Envelope:
     if written["reject_rows"]:
         env.add_artifact("rejects", str(ctx.workdir.library_rejects(name)))
     _warn_on_attrition(env, c)
-    _suggest_next(env, name, c["kept"])
+    _suggest_next(env, name, c["unique_fragments"])
     return env
 
 
@@ -170,6 +170,8 @@ def ls_body(ctx: Ctx) -> Envelope:
 def prepare_body(ctx: Ctx) -> Envelope:
     from spolia.chem import manifest
     from spolia.chem.preparer import (
+        Failure,
+        Prepared,
         build_tasks,
         effective_workers,
         prep_params,
@@ -214,6 +216,7 @@ def prepare_body(ctx: Ctx) -> Envelope:
         force=ctx.force,
     )
     jobs = resolve_jobs(ctx.config.project.jobs)
+    n_ligands = len(todo) + len(cached)
 
     env.cache = CacheInfo(
         stage="library-prepare",
@@ -221,7 +224,7 @@ def prepare_body(ctx: Ctx) -> Envelope:
             "prep.v1",
             prep_params(cfg),
             tool_versions,
-            sorted(e.fragment_id for e in entries),
+            sorted({e.fragment_id for e in entries}),
         ),
         hit=not todo,
         inputs={"manifest": str(manifest_path)},
@@ -230,6 +233,7 @@ def prepare_body(ctx: Ctx) -> Envelope:
     if ctx.dry_run:
         env.result = {
             "dry_run": True,
+            "manifest_rows": len(entries),
             "library": name,
             "plan": [
                 {
@@ -246,9 +250,10 @@ def prepare_body(ctx: Ctx) -> Envelope:
 
     if not todo:
         env.status = Status.NOOP
-        env.counts = Counts(total=len(entries), cached=len(cached))
+        env.counts = Counts(total=n_ligands, cached=len(cached))
         env.result = {
             "library": name,
+            "manifest_rows": len(entries),
             "prepared": len(cached),
             "pdbqt_dir": str(ctx.workdir.ligand_cache),
         }
@@ -263,8 +268,8 @@ def prepare_body(ctx: Ctx) -> Envelope:
         level=0,
     )
 
-    prepared: list[object] = []
-    failures: list[object] = []
+    prepared: list[Prepared] = []
+    failures: list[Failure] = []
 
     def progress(done: int, total: int) -> None:
         if done == total or done % max(1, total // 10) == 0:
@@ -276,7 +281,7 @@ def prepare_body(ctx: Ctx) -> Envelope:
         timeout_per_ligand=cfg.timeout_per_ligand,
         on_progress=progress,
     ):
-        if hasattr(result, "error"):
+        if isinstance(result, Failure):
             failures.append(result)
         else:
             prepared.append(result)
@@ -286,13 +291,14 @@ def prepare_body(ctx: Ctx) -> Envelope:
 
     total_ok = len(prepared) + len(cached)
     env.counts = Counts(
-        total=len(entries),
+        total=n_ligands,
         done=len(prepared),
         cached=len(cached),
         failed=len(failures),
     )
     env.result = {
         "library": name,
+        "manifest_rows": len(entries),
         "prepared": total_ok,
         "newly_prepared": len(prepared),
         "failed": len(failures),

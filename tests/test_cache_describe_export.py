@@ -56,11 +56,12 @@ def project(workdir: Path, fixtures: Path) -> dict[str, str]:
         str(fixtures / "library" / "fragments40.smi"),
         "--json",
     )
-    run("library", "prepare", "--json")
+    run("library", "prepare", "--jobs", "1", "--json")
     rekey_pose_cache(workdir)
     # In the config rather than as flags: status answers about the current
     # configuration, so a selection made with flags the config does not carry
     # is correctly reported as stale.
+    # The recorded 1IEP poses need a wide enough shortlist for a feasible triple.
     (workdir / "spolia.toml").write_text(
         '[select]\nset_size = 3\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
     )
@@ -177,11 +178,13 @@ def test_cache_migrate_exists_because_an_error_hint_names_it(
     workdir: Path, project: dict[str, str]
 ) -> None:
     """Exit 13's hint says to run this, so it has to work."""
+    from spolia.core import db
+
     res = run("cache", "migrate", "--json")
     assert res.exit_code == 0
     result = res.json["result"]
     assert result["workdir_format"] == "1"
-    assert result["database_schema"] == 1
+    assert result["database_schema"] == db.SCHEMA_VERSION
 
 
 def test_cache_migrate_on_a_non_workdir_is_a_clean_noop(workdir: Path) -> None:
@@ -635,7 +638,7 @@ def test_an_empty_shard_is_finished_before_any_pose_database_exists(
         ).exit_code
         == 0
     )
-    assert run("library", "prepare", "--json").exit_code == 0
+    assert run("library", "prepare", "--jobs", "1", "--json").exit_code == 0
     assert not workdir.joinpath("db", "spolia.sqlite").is_file(), (
         "nothing has docked yet, so there must be no pose database"
     )

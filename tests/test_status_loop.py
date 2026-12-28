@@ -121,7 +121,7 @@ def _prepare(workdir: Path, fixtures: Path, *, with_poses: bool) -> None:
         ).exit_code
         == 0
     )
-    assert run("library", "prepare", "--json").exit_code == 0
+    assert run("library", "prepare", "--jobs", "1", "--json").exit_code == 0
     if with_poses:
         rekey_pose_cache(workdir)
 
@@ -211,6 +211,7 @@ def test_the_loop_terminates_from_a_fresh_workdir(workdir: Path, fixtures: Path)
 def test_the_loop_terminates_with_cached_poses(workdir: Path, fixtures: Path) -> None:
     """The ordinary path: poses are cached, so the loop should reach a report."""
     _prepare(workdir, fixtures, with_poses=True)
+    # The recorded 1IEP poses need a wide enough shortlist for a feasible triple.
     (workdir / "spolia.toml").write_text(
         '[select]\nset_size = 3\nper_subpocket = 8\n\n[report]\nformat = ["json"]\n'
     )
@@ -460,3 +461,244 @@ def test_finding_an_empty_shard_changes_nothing(workdir: Path, fixtures: Path) -
     assert _fingerprint(workdir) == before, (
         "looking for an empty shard must not dock anything"
     )
+
+
+def test_status_and_selection_use_the_same_prepared_receptor(
+    workdir: Path, _prepared_template: Path
+) -> None:
+    from spolia.core.paths import Workdir
+
+    _from_template(workdir, _prepared_template)
+    wd = Workdir.resolve(workdir)
+    receptor = wd.iter_prepared_receptors()[0]
+    meta = json.loads((receptor / "meta.json").read_text())
+    # A different cleaning policy must block use of the old coordinates.
+    wd.config_file.write_text('[receptor]\ncharge_model = "zero"\n')
+    result = run("status", "--json").json["result"]
+    st = result["stages"]["receptor-prepare"]
+    assert st["state"] == "stale"
+    assert "receptor.charge_model" in st["changed_params"]
+    assert run("select", "run", "--dry-run", "--json").exit_code == 5
+
+    wd.config_file.write_text(
+        f'[receptor]\npdb = "{FIXTURES / "receptor" / "pocket.pdb"}"\n'
+    )
+    assert (
+        run("status", "--json").json["result"]["stages"]["receptor-prepare"]["state"]
+        == "ready"
+    )
+    changed = workdir / "different.pdb"
+    changed.write_text("REMARK Different structure\n")
+    wd.config_file.write_text(f'[receptor]\npdb = "{changed}"\n')
+    assert (
+        run("status", "--json").json["result"]["stages"]["receptor-prepare"]["state"]
+        == "stale"
+    )
+
+    wd.config_file.write_text(f'[dock]\nreceptor = "{meta["receptor_key"]}"\n')
+    assert (
+        run("status", "--json").json["result"]["stages"]["receptor-prepare"]["key"]
+        == meta["receptor_key"]
+    )
+    assert run("select", "run", "--dry-run", "--json").exit_code == 0
+    wd.config_file.write_text('[dock]\nreceptor = "unknown"\n')
+    result = run("status", "--json").json["result"]
+    assert result["stages"]["receptor-prepare"]["reason"] == "receptor_ambiguous"
+    assert run("select", "run", "--dry-run", "--json").exit_code == 5
+
+
+def test_standalone_subpockets_follow_file_contents_and_dock_scope(
+    workdir: Path, _prepared_template: Path
+) -> None:
+    _from_template(workdir, _prepared_template)
+    path = workdir / "regions.json"
+    file_args = (
+        "subpockets",
+        "build",
+        "--subpockets",
+        "file",
+        "--subpockets-file",
+        str(path),
+        "--json",
+    )
+    path.write_text("[[1, 2, 3]]")
+    first = run(*file_args)
+    assert first.exit_code == 0, first.stdout
+    assert run(*file_args).json["status"] == "noop"
+    path.write_text("[[2, 3, 4], [5, 6, 7]]")
+    second = run(*file_args)
+    assert second.json["cache"]["key"] != first.json["cache"]["key"]
+    assert second.json["result"]["count"] == 2
+
+    pose_args = ("subpockets", "build", "--subpockets", "poses", "--json")
+    assert run(*pose_args).exit_code == 0
+    assert run(*pose_args).json["status"] == "noop"
+    (workdir / "spolia.toml").write_text("[dock]\nexhaustiveness = 31\n")
+    assert run(*pose_args).exit_code == 5
+    assert (
+        run("status", "--json").json["result"]["stages"]["select"]["reason"]
+        == "no_poses_in_scope"
+    )
+
+
+def test_status_prepares_the_library_that_dock_will_use(
+    workdir: Path, _prepared_template: Path
+) -> None:
+    import shlex
+
+    _from_template(workdir, _prepared_template)
+    library = workdir / "other.smi"
+    library.write_text("CCCOc1ccccc1O new-ligand\n")
+    imported = run(
+        "library", "import", "--name", "other", "--input", str(library), "--json"
+    )
+    assert imported.exit_code == 0 and imported.json["result"]["counts"]["kept"] == 1
+    (workdir / "spolia.toml").write_text('[dock]\nlibrary = "other"\n')
+    result = run("status", "--json").json["result"]
+    assert result["stages"]["library-prepare"]["state"] == "ready"
+    command = shlex.split(result["next_commands"][0]["command"])
+    assert command == ["spolia", "library", "prepare", "--library", "other", "--json"]
+    assert run(*command[1:]).exit_code == 0
+    result = run("status", "--json").json["result"]
+    assert result["next_commands"][0]["command"] == "spolia dock run --json"
+
+
+def test_compare_is_cached_separately_and_replays_the_control(
+    workdir: Path, _prepared_template: Path
+) -> None:
+    _from_template(workdir, _prepared_template)
+    cfg = workdir / "spolia.toml"
+    settings = _CHEAP_SELECT + 'sampler = "random"\nset_size = 2\n'
+    cfg.write_text(settings)
+    args = ("select", "run", "--json")
+    first = run(*args)
+    assert first.exit_code == 0, first.stdout
+    assert first.json["result"]["comparison"] is None
+    cfg.write_text(settings + "compare = true\n")
+    status = run("status", "--json").json["result"]
+    assert status["stages"]["dock"]["state"] == "ready"
+    assert status["stages"]["select"]["state"] == "stale"
+    second = run(*args)
+    assert second.exit_code == 0, second.stdout
+    assert first.json["cache"]["key"] != second.json["cache"]["key"]
+    assert second.json["result"]["search"]["sampler"] == "random"
+    comparison = second.json["result"]["comparison"]
+    assert comparison["tpe"]["trials"] == comparison["random"]["trials"] == 8
+    assert run("status", "--json").json["result"]["stages"]["select"]["state"] == "ready"
+    repeat = run(*args).json
+    assert repeat["status"] == "noop"
+    assert repeat["result"]["comparison"] == comparison
+    assert repeat["warnings"] == second.json["warnings"]
+    cfg.write_text(settings)
+    last = run(*args).json
+    assert last["status"] == "noop"
+    assert last["cache"]["key"] == first.json["cache"]["key"]
+    assert last["result"]["comparison"] is None
+    assert last["warnings"] == first.json["warnings"]
+    assert run(*args, "--compare").json["cache"]["key"] == second.json["cache"]["key"]
+
+
+def test_bad_regions_block_the_loop_and_fail_preview_before_the_cache(
+    workdir: Path, _prepared_template: Path
+) -> None:
+    _from_template(workdir, _prepared_template)
+    regions = workdir / "regions.json"
+    (workdir / "spolia.toml").write_text(
+        _CHEAP_SELECT + 'subpockets = "file"\nsubpockets_file = "regions.json"\n'
+    )
+    for content in ["{", "[]", "[[1, 2, NaN]]", '[{"center":[1,2,3],"radius":0}]']:
+        regions.write_text(content)
+        status = run("status", "--json").json["result"]
+        blocked = {b["stage"]: b for b in status["blocked"]}
+        assert blocked["subpockets"]["reason"] == "subpockets_file_invalid"
+        assert "select" in blocked
+        assert status["next_commands"] == []
+        assert run("run", "--dry-run", "--json").exit_code == 4
+        assert run("run", "--to", "dock", "--dry-run", "--json").exit_code == 0
+        for cmd in (("select", "run"), ("subpockets", "build")):
+            for flags in ((), ("--dry-run",)):
+                error = run(*cmd, *flags, "--json")
+                assert error.exit_code == error.json["exit_code"] == 4, error.stdout
+    regions.write_text("[[1, 2, 3]]")
+    status = run("status", "--json").json["result"]
+    assert status["stages"]["subpockets"]["state"] == "ready"
+    assert status["next_commands"][0]["command"] == "spolia select run --json"
+
+
+@pytest.mark.parametrize("command", [("select", "run"), ("subpockets", "build")])
+def test_writer_between_lookup_and_load_cannot_change_cached_inputs(
+    workdir: Path,
+    _prepared_template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: tuple[str, str],
+) -> None:
+    from spolia.core import db
+    from spolia.core.paths import Workdir
+    from spolia.select import pipeline
+
+    _from_template(workdir, _prepared_template)
+    wd = Workdir.resolve(workdir)
+    route = "poses" if command[0] == "subpockets" else "receptor"
+    wd.config_file.write_text(_CHEAP_SELECT + f'subpockets = "{route}"\nset_size = 2\n')
+    original_load = pipeline.load_poses
+    seen = []
+    with db.writer(wd.db) as writer:
+        dock_key, mode, score = writer.execute(
+            "SELECT dock_key, mode_index, inter FROM poses ORDER BY inter LIMIT 1"
+        ).fetchone()
+
+        def replace_before_read(con: Any, **kwargs: Any) -> Any:
+            if not seen:
+                with db.ligand_commit(writer):
+                    writer.execute(
+                        "UPDATE docks SET run_id='new' WHERE dock_key=?", (dock_key,)
+                    )
+                    writer.execute(
+                        "UPDATE poses SET inter=inter-1 WHERE dock_key=? AND mode_index=?",
+                        (dock_key, mode),
+                    )
+            poses = original_load(con, **kwargs)
+            seen.append(
+                next(
+                    p.inter
+                    for p in poses
+                    if (p.dock_key, p.mode_index) == (dock_key, mode)
+                )
+            )
+            return poses
+
+        monkeypatch.setattr(pipeline, "load_poses", replace_before_read)
+        args = (*command, "--json")
+        first = run(*args)
+        assert first.exit_code == 0, first.stdout
+        assert seen == [score]
+        if command[0] == "select":
+            assert (
+                run("status", "--json").json["result"]["stages"]["select"]["state"]
+                == "stale"
+            )
+        refreshed = run(*args)
+        assert refreshed.exit_code == 0, refreshed.stdout
+        assert refreshed.json["cache"]["key"] != first.json["cache"]["key"]
+        assert seen == [score, score - 1]
+        assert run(*args).json["status"] == "noop"
+        assert len(seen) == 2
+
+
+def test_report_config_controls_direct_build_and_status(
+    workdir: Path, _prepared_template: Path
+) -> None:
+    _from_template(workdir, _prepared_template)
+    cfg = workdir / "spolia.toml"
+    cfg.write_text(
+        _CHEAP_SELECT
+        + "set_size = 2\n"
+        + '[report]\ninclude_poses=false\nformat=["sdf", "json"]\n'
+    )
+    assert run("select", "run", "--json").exit_code == 0
+    report = run("report", "build", "--json")
+    assert report.exit_code == 0, report.stdout
+    assert report.json["result"]["formats"] == ["json"]
+    assert run("status", "--json").json["result"]["stages"]["report"]["state"] == "ready"
+    override = run("report", "build", "--include-poses", "--json")
+    assert sorted(override.json["result"]["formats"]) == ["json", "sdf"]

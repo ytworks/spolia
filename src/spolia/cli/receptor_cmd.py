@@ -43,10 +43,12 @@ def prepare_body(ctx: Ctx) -> Envelope:
             hint="Check the path, or ask the human for the correct receptor file.",
         )
 
-    rk, bk = rp.keys_for(cfg, pdb)
+    ignore = ctx.config.project.ignore_tool_versions
+    rk, bk = rp.keys_for(cfg, pdb, ignore_tool_versions=ignore)
     out_dir = ctx.workdir.receptor_dir(rk, bk)
     meta_path = ctx.workdir.receptor_meta(rk, bk)
     pdbqt_path = ctx.workdir.receptor_pdbqt(rk, bk)
+    clean_path = ctx.workdir.receptor_clean_pdb(rk, bk)
     existing = rp.read_meta(meta_path)
 
     env.cache = CacheInfo(
@@ -67,6 +69,7 @@ def prepare_body(ctx: Ctx) -> Envelope:
         env.cache.hit = True
         env.result = {
             "receptor": str(pdbqt_path),
+            "clean_pdb": existing.get("clean_pdb"),
             "receptor_key": rk,
             "box_key": bk,
             "atoms": existing.get("atoms"),
@@ -83,6 +86,8 @@ def prepare_body(ctx: Ctx) -> Envelope:
             "box": {"center": list(cfg.box.center), "size": list(cfg.box.size)},
             "writes_planned": [str(pdbqt_path), str(meta_path)],
         }
+        if rp.needs_filter(cfg, pdb):
+            env.result["writes_planned"].append(str(clean_path))
         return env
 
     ctx.workdir.ensure()
@@ -98,12 +103,15 @@ def prepare_body(ctx: Ctx) -> Envelope:
         prepared = rp.prepare(
             cfg,
             out_dir=out_dir,
+            clean_pdb=clean_path,
+            ignore_tool_versions=ignore,
             **({"timeout": left} if left is not None else {}),
         )
     except ExternalToolFailed as exc:
         # The tool was killed by the budget the caller set, so report that
         # rather than blaming Meeko for stopping.
-        if left is not None and ctx.time_left() is not None and ctx.time_left() <= 0:
+        remaining = ctx.time_left()
+        if left is not None and remaining is not None and remaining <= 0:
             raise CommandTimeout(
                 f"The --timeout of {ctx.timeout}s was exceeded while "
                 f"preparing the receptor.",
@@ -114,6 +122,7 @@ def prepare_body(ctx: Ctx) -> Envelope:
 
     env.result = {
         "receptor": prepared.pdbqt,
+        "clean_pdb": prepared.clean_pdb,
         "receptor_key": prepared.receptor_key,
         "box_key": prepared.box_key,
         "atoms": prepared.atoms,

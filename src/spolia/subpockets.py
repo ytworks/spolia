@@ -14,7 +14,10 @@ defined matters. Two caveats belong in the open:
 
 from __future__ import annotations
 
+import itertools
 import json
+from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +26,21 @@ import numpy as np
 
 from spolia.core.hashing import digest
 from spolia.geometry import Grid, Pose
+from spolia.spheres import Spheres, read_spheres
+
+# A ray is blocked if it reaches the probe-excluded receptor volume before
+# leaving the box. Open grooves may have a few clear directions.
+_RAYS = tuple(d for d in itertools.product((-1, 0, 1), repeat=3) if any(d))
+_NEIGHBOURS = tuple(d for d in _RAYS if sum(map(abs, d)) == 1)
+_MIN_SEPARATION = 4.5  # Angstrom between centres in one connected component
+
+
+def cache_version(method: str) -> str:
+    return "subpockets.v4" if method == "receptor" else "subpockets.v2"
+
+
+def _digest(data: dict[str, Any]) -> str:
+    return digest(cache_version(data["method"]), data)
 
 
 @dataclass(slots=True)
@@ -34,36 +52,63 @@ class Subpockets:
     centres: list[tuple[float, float, float]] = field(default_factory=list)
     radii: list[float] = field(default_factory=list)
     assign_within: float = 5.0
+    # The receptor route stores every retained voxel exactly once.
+    voxel_indices: list[list[int]] = field(default_factory=list)
+    _voxel_labels: dict[int, int] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self._voxel_labels = {
+            index: label
+            for label, group in enumerate(self.voxel_indices)
+            for index in group
+        }
+
+    @property
+    def indices(self) -> np.ndarray:
+        """Cavity voxels in grid order, independent of the partition."""
+        return np.asarray(sorted(self._voxel_labels), dtype=np.intp)
 
     @property
     def count(self) -> int:
         return len(self.centres)
 
     def label(self, point: np.ndarray) -> int:
-        """Nearest sub-pocket the point actually falls inside, else -1.
+        """Assign by cavity voxel then nearest eligible centre, or -1.
 
-        The tolerance is **per sub-pocket**, not global. Sub-pocket extents
-        vary (4.2-8.2 A on the 1IEP fixture), and a single global radius
-        mislabels poses that sit genuinely inside a larger lobe: measured on
-        that fixture, a pose 6.23 A from a centre of radius 7.75 was being
-        called unassigned, which silently weakened the coverage objective.
-        ``assign_within`` is a floor for tiny lobes, not a cap.
+        Receptor extents describe the regions. They do not enlarge the
+        fallback radius for points outside the cavity.
         """
         if not self.centres:
             return -1
+        point = np.asarray(point, dtype=np.float64)
+        if self._voxel_labels:
+            ijk = np.floor(
+                (point - np.asarray(self.params["grid_origin"])) / self.params["pitch"]
+            ).astype(np.int64)
+            dims = self.params["grid_dims"]
+            if np.all((ijk >= 0) & (ijk < dims)):
+                index = int(np.ravel_multi_index(tuple(ijk), dims))
+                if index in self._voxel_labels:
+                    return self._voxel_labels[index]
         centres = np.asarray(self.centres, dtype=np.float64)
-        d = np.linalg.norm(centres - np.asarray(point, dtype=np.float64), axis=1)
+        d = np.linalg.norm(centres - point, axis=1)
+        if self.method == "receptor":
+            nearest = int(np.argmin(d))
+            return nearest if d[nearest] <= self.assign_within else -1
         radii = np.asarray(
             self.radii
             if len(self.radii) == len(self.centres)
             else [self.assign_within] * len(self.centres),
             dtype=np.float64,
         )
-        tolerance = np.maximum(radii, self.assign_within)
+        # File radii are explicit boundaries. assign_within supplies only
+        # the default when a sphere omitted its radius.
+        tolerance = (
+            radii if self.method == "file" else np.maximum(radii, self.assign_within)
+        )
         inside = d <= tolerance
         if not inside.any():
             return -1
-        # Among the sub-pockets it falls inside, the nearest centre wins.
         masked = np.where(inside, d, np.inf)
         return int(np.argmin(masked))
 
@@ -75,12 +120,7 @@ class Subpockets:
         return counts
 
     def occupied(self, poses: list[Pose]) -> int:
-        """Sub-pockets that actually hold at least one pose.
-
-        This, not :attr:`count`, is what the set objective can work with: a
-        decomposition can find five lobes while only two of them contain any
-        docked pose.
-        """
+        """Regions with candidates, used to decide if exclusivity is possible."""
         return len({p.subpocket for p in poses if p.subpocket >= 0})
 
     def label_all(self, poses: list[Pose]) -> None:
@@ -96,7 +136,9 @@ class Subpockets:
             "radii": self.radii,
             "assign_within": self.assign_within,
         }
-        payload["digest"] = digest("subpockets.v1", payload)
+        if self.voxel_indices:
+            payload["voxel_indices"] = self.voxel_indices
+        payload["digest"] = _digest(payload)
         return payload
 
     @property
@@ -104,10 +146,9 @@ class Subpockets:
         return str(self.to_dict()["digest"])
 
     def write(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n")
-        tmp.replace(path)
+        from spolia.core.atomic import write_json
+
+        write_json(path, self.to_dict())
 
     @classmethod
     def read(cls, path: Path) -> Subpockets | None:
@@ -115,15 +156,111 @@ class Subpockets:
             return None
         try:
             data = json.loads(path.read_text())
-        except (OSError, json.JSONDecodeError):
+            if not isinstance(data, dict) or "method" not in data:
+                return None
+            stored_digest = data.pop("digest", None)
+            if stored_digest != _digest(data):
+                return None
+        except (OSError, ValueError, RecursionError):
             return None
         return cls(
-            method=data.get("method", "file"),
+            method=data["method"],
             params=data.get("params", {}),
             centres=[tuple(c) for c in data.get("centres", [])],
             radii=data.get("radii", []),
             assign_within=data.get("assign_within", 5.0),
+            voxel_indices=data.get("voxel_indices", []),
         )
+
+
+def _blocked_rays(occupied: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """Count occluded lattice directions without treating box faces as walls."""
+    counts = np.zeros(len(points), dtype=np.uint8)
+    dims = np.asarray(occupied.shape)
+    for direction in _RAYS:
+        indices = np.arange(len(points))
+        step = np.asarray(direction)
+        distance = 1
+        while indices.size:
+            probes = points[indices] + distance * step
+            valid = np.all((probes >= 0) & (probes < dims), axis=1)
+            indices = indices[valid]
+            hit = occupied[tuple(probes[valid].T)]
+            counts[indices[hit]] += 1
+            indices = indices[~hit]
+            distance += 1
+    return counts
+
+
+@dataclass(slots=True)
+class Cavity:
+    """All retained voxels in grid order, before assigning sub-pocket labels."""
+
+    grid: Grid
+    indices: np.ndarray
+    components: np.ndarray
+    params: dict[str, Any]
+
+    @property
+    def count(self) -> int:
+        return int(self.params["connected_components"])
+
+
+def receptor_cavity(
+    *,
+    receptor_heavy: np.ndarray,
+    center: tuple[float, float, float],
+    size: tuple[float, float, float],
+    pitch: float = 1.0,
+    probe: float = 2.4,
+    erode: int = 1,
+    min_voxels: int = 20,
+    min_blocked_rays: int = 20,
+) -> Cavity:
+    """Find buried, probe-accessible voxels without using any docked poses.
+
+    Erosion separates lobes joined only by a narrow neck. Counting blocked
+    rays before finding components lets open grooves survive even when they
+    connect to the edge of the box.
+    """
+    grid = Grid.for_box(center, size, pitch=pitch)
+    occupied = (
+        np.unpackbits(grid.dilated_mask(receptor_heavy, probe), count=grid.n_voxels)
+        .reshape(grid.dims)
+        .astype(bool)
+    )
+    free = ~occupied
+    for _ in range(max(0, erode)):
+        free = _erode(free)
+    probes = np.argwhere(free)
+    buried = np.zeros_like(free)
+    if receptor_heavy.size and probes.size:
+        keep = _blocked_rays(occupied, probes) >= min_blocked_rays
+        buried[tuple(probes[keep].T)] = True
+    labels, _ = _connected_components(buried)
+    sizes = np.bincount(labels.ravel())
+    eligible = sizes >= min_voxels
+    eligible[0] = False  # background
+    indices = np.flatnonzero(eligible[labels])
+    return Cavity(
+        grid=grid,
+        indices=indices,
+        components=labels.ravel()[indices],
+        params={
+            "pitch": pitch,
+            "probe": probe,
+            "erode": erode,
+            "min_voxels": min_voxels,
+            "grid_origin": grid.origin.tolist(),
+            "grid_dims": list(grid.dims),
+            "ray_count": len(_RAYS),
+            "min_blocked_rays": min_blocked_rays,
+            "voxels_free": int(free.sum()),
+            "voxels_buried": int(buried.sum()),
+            "voxels_cavity": int(indices.size),
+            "connected_components": int(eligible.sum()),
+        },
+    )
 
 
 def from_receptor(
@@ -136,84 +273,65 @@ def from_receptor(
     erode: int = 1,
     min_voxels: int = 20,
     max_pockets: int = 8,
-    target_extent: float = 6.0,
+    min_blocked_rays: int = 20,
 ) -> Subpockets:
-    """Cluster the empty space inside the box by connectivity, then by size.
+    """Partition every retained component within a shared region budget."""
+    from spolia.core.errors import NoSubpockets
 
-    Independent of the scoring function, so the coverage term cannot reward the
-    scoring function's own biases. Empty voxels are those far enough from any
-    receptor atom to admit a probe; eroding then taking connected components
-    separates lobes joined only by a narrow neck.
-
-    Connectivity alone is not enough. A kinase cleft is one connected region,
-    so it comes back as a single lobe ~20 A across -- measured on the 1IEP
-    fixture -- and a "sub-pocket" that large cannot discriminate between poses.
-    Components wider than ``target_extent`` are therefore split by k-means on
-    their voxels into fragment-scale pieces, which is what the coverage term
-    needs to mean anything.
-    """
-    grid = Grid.for_box(center, size, pitch=pitch)
-    nx, ny, nz = grid.dims
-    occupied = np.zeros(grid.n_voxels, dtype=bool)
-    if receptor_heavy.size:
-        radius = probe
-        reach = int(np.ceil(radius / pitch))
-        offsets = np.arange(-reach, reach + 1)
-        di, dj, dk = np.meshgrid(offsets, offsets, offsets, indexing="ij")
-        shell = np.stack([di.ravel(), dj.ravel(), dk.ravel()], axis=1)
-        shell = shell[np.linalg.norm(shell * pitch, axis=1) <= radius]
-        base = np.floor((receptor_heavy.astype(np.float64) - grid.origin) / pitch).astype(
-            np.int64
+    cavity = receptor_cavity(
+        receptor_heavy=receptor_heavy,
+        center=center,
+        size=size,
+        pitch=pitch,
+        probe=probe,
+        erode=erode,
+        min_voxels=min_voxels,
+        min_blocked_rays=min_blocked_rays,
+    )
+    if cavity.count > max_pockets:
+        raise NoSubpockets(
+            f"The cavity has {cavity.count} disconnected components, but "
+            f"--max-pockets allows only {max_pockets} regions.",
+            details={"connected_components": cavity.count, "max_pockets": max_pockets},
+            hint=(
+                f"Set select.max_pockets to at least {cavity.count}. Inspect the regions "
+                f"with spolia subpockets build --subpockets receptor "
+                f"--min-blocked-rays {min_blocked_rays} --voxel-spacing {pitch} "
+                f"--max-pockets {cavity.count} --json"
+            ),
         )
-        dims = np.asarray(grid.dims)
-        for off in shell:
-            ijk = base + off
-            ok = np.all((ijk >= 0) & (ijk < dims), axis=1)
-            if not ok.any():
-                continue
-            sel = ijk[ok]
-            occupied[(sel[:, 0] * ny + sel[:, 1]) * nz + sel[:, 2]] = True
 
-    free = (~occupied).reshape(nx, ny, nz)
-    for _ in range(max(0, erode)):
-        free = _erode(free)
-    labels, n_found = _connected_components(free)
-
+    grid = cavity.grid
+    components = [
+        np.column_stack(
+            np.unravel_index(cavity.indices[cavity.components == lab], grid.dims)
+        )
+        for lab in np.unique(cavity.components)
+    ]
+    regions = _partition(
+        components, max_pockets=max_pockets, min_voxels=min_voxels, pitch=pitch
+    )
     centres: list[tuple[float, float, float]] = []
     radii: list[float] = []
-    sizes: list[int] = []
-    components = 0
-    for lab in range(1, n_found + 1):
-        idx = np.argwhere(labels == lab)
-        if idx.shape[0] < min_voxels:
-            continue
-        components += 1
-        points = idx * pitch + grid.origin + pitch / 2.0
-        for sub in _split_to_scale(points, target_extent=target_extent):
-            centre = sub.mean(axis=0)
-            centres.append((float(centre[0]), float(centre[1]), float(centre[2])))
-            radii.append(float(np.linalg.norm(sub - centre, axis=1).max()))
-            sizes.append(int(sub.shape[0]))
-
-    order = np.argsort(sizes)[::-1][:max_pockets]
+    voxels: list[list[int]] = []
+    for region in sorted(regions, key=len, reverse=True):
+        points = (region + 0.5) * pitch + grid.origin
+        centre = points.mean(axis=0)
+        centres.append((float(centre[0]), float(centre[1]), float(centre[2])))
+        radii.append(float(np.linalg.norm(points - centre, axis=1).max()))
+        voxels.append(np.ravel_multi_index(tuple(region.T), grid.dims).tolist())
     return Subpockets(
         method="receptor",
         params={
-            "pitch": pitch,
-            "probe": probe,
-            "erode": erode,
-            "min_voxels": min_voxels,
+            **cavity.params,
             "max_pockets": max_pockets,
-            "target_extent": target_extent,
-            "voxels_free": int(free.sum()),
-            "connected_components": components,
+            "min_centre_distance": _MIN_SEPARATION,
+            "voxels_labelled": sum(map(len, voxels)),
         },
-        centres=[centres[i] for i in order],
-        radii=[radii[i] for i in order],
-        # Half the target extent: a pose whose centroid is further than that
-        # from every sub-pocket centre is genuinely between them, and label -1
-        # is the honest answer.
-        assign_within=target_extent,
+        centres=centres,
+        radii=radii,
+        assign_within=3.0,
+        voxel_indices=voxels,
     )
 
 
@@ -264,25 +382,18 @@ def from_poses(
 
 
 def from_file(path: Path, *, assign_within: float = 5.0) -> Subpockets:
-    """User-supplied spheres: the escape hatch a chemist will actually use."""
-    data = json.loads(Path(path).read_text())
-    spheres = data if isinstance(data, list) else data.get("spheres", [])
-    centres: list[tuple[float, float, float]] = []
-    radii: list[float] = []
-    for s in spheres:
-        if isinstance(s, dict):
-            c = s.get("center") or s.get("centre") or [s.get("x"), s.get("y"), s.get("z")]
-            centres.append((float(c[0]), float(c[1]), float(c[2])))
-            radii.append(float(s.get("radius", assign_within)))
-        else:
-            centres.append((float(s[0]), float(s[1]), float(s[2])))
-            radii.append(assign_within)
+    """Load user-supplied regions from a JSON sphere file."""
+    return from_spheres(read_spheres(path, assign_within=assign_within))
+
+
+def from_spheres(spheres: Spheres) -> Subpockets:
+    """Use the same sphere definitions that were validated for the cache key."""
     return Subpockets(
         method="file",
-        params={"path": str(path), "spheres": len(centres)},
-        centres=centres,
-        radii=radii,
-        assign_within=assign_within,
+        params={"path": str(spheres.path), "spheres": len(spheres.centres)},
+        centres=list(spheres.centres),
+        radii=list(spheres.radii),
+        assign_within=spheres.assign_within,
     )
 
 
@@ -315,14 +426,7 @@ def _connected_components(mask: np.ndarray) -> tuple[np.ndarray, int]:
         labels[start] = current
         while stack:
             i, j, k = stack.pop()
-            for di, dj, dk in (
-                (1, 0, 0),
-                (-1, 0, 0),
-                (0, 1, 0),
-                (0, -1, 0),
-                (0, 0, 1),
-                (0, 0, -1),
-            ):
+            for di, dj, dk in _NEIGHBOURS:
                 a, b, c = i + di, j + dj, k + dk
                 if (
                     0 <= a < nx
@@ -353,7 +457,7 @@ def _dbscan(points: np.ndarray, *, eps: float, min_samples: int) -> np.ndarray:
         if len(neighbours[i]) < min_samples:
             continue
         labels[i] = cluster
-        queue = list(neighbours[i])
+        queue = [int(point) for point in neighbours[i]]
         while queue:
             j = queue.pop()
             if not visited[j]:
@@ -366,49 +470,84 @@ def _dbscan(points: np.ndarray, *, eps: float, min_samples: int) -> np.ndarray:
     return labels
 
 
-def _split_to_scale(
-    points: np.ndarray, *, target_extent: float, max_parts: int = 6
+def _grow_regions(
+    neighbours: list[list[int]], seeds: list[int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Multi-source BFS. Earlier seeds win ties, so each region stays connected."""
+    owner = [-1] * len(neighbours)
+    distance = [0] * len(neighbours)
+    queue = deque(seeds)
+    for label, seed in enumerate(seeds):
+        owner[seed] = label
+    while queue:
+        i = queue.popleft()
+        for j in neighbours[i]:
+            if owner[j] < 0:
+                owner[j] = owner[i]
+                distance[j] = distance[i] + 1
+                queue.append(j)
+    return np.asarray(owner), np.asarray(distance)
+
+
+@dataclass(slots=True)
+class _Partition:
+    regions: list[np.ndarray]
+    farthest: int
+
+
+def _options(
+    points: np.ndarray, *, limit: int, min_voxels: int, pitch: float
+) -> Iterator[_Partition]:
+    """Yield each admissible partition of one connected component in size order."""
+    limit = min(limit, len(points) // min_voxels)
+    if limit == 1:
+        yield _Partition([points], 0)
+        return
+
+    index = {tuple(point): i for i, point in enumerate(points.tolist())}
+    neighbours = [
+        [index[q] for a, b, c in _NEIGHBOURS if (q := (x + a, y + b, z + c)) in index]
+        for x, y, z in index
+    ]
+    # Points are in flat grid order. Tied distances select the first index.
+    # Scale the displacement by n to preserve exact ties at the centroid.
+    delta = points * len(points) - points.sum(axis=0)
+    seeds = [int(np.argmin(np.linalg.norm(delta, axis=1)))]
+    for k in range(1, limit + 1):
+        owner, distance = _grow_regions(neighbours, seeds)
+        farthest = int(np.argmax(distance))
+        seeds.append(farthest)
+        # A new seed repartitions its neighbours, so a rejected k need not
+        # rule out a larger k. Always consider the remaining candidates.
+        if np.bincount(owner).min() < min_voxels:
+            continue
+        regions = [points[owner == i] for i in range(k)]
+        centres = [region.mean(axis=0) for region in regions]
+        if any(
+            np.linalg.norm(a - b) * pitch < _MIN_SEPARATION
+            for a, b in itertools.combinations(centres, 2)
+        ):
+            continue
+        yield _Partition(regions, int(distance[farthest]))
+
+
+def _partition(
+    components: list[np.ndarray], *, max_pockets: int, min_voxels: int, pitch: float
 ) -> list[np.ndarray]:
-    """Split one cavity lobe into fragment-scale pieces.
-
-    A lobe much wider than a fragment is not a sub-pocket in any useful sense,
-    so it is divided by k-means on its voxel coordinates. Deterministic: the
-    initial centres are the points furthest apart, not random.
-    """
-    centre = points.mean(axis=0)
-    extent = float(np.linalg.norm(points - centre, axis=1).max())
-    if extent <= target_extent or points.shape[0] < 4:
-        return [points]
-    parts = min(max_parts, max(2, round(extent / target_extent)))
-    labels = _kmeans(points, parts)
-    out = [points[labels == c] for c in range(parts)]
-    return [p for p in out if p.shape[0] >= 2] or [points]
-
-
-def _kmeans(points: np.ndarray, k: int, *, iterations: int = 40) -> np.ndarray:
-    """Lloyd's algorithm with deterministic furthest-point seeding."""
-    n = points.shape[0]
-    if k >= n:
-        return np.arange(n)
-    # Seed 0 is the point furthest from the mean; each later seed is the point
-    # furthest from all chosen seeds. No randomness, so runs reproduce.
-    seeds = [int(np.argmax(np.linalg.norm(points - points.mean(axis=0), axis=1)))]
-    while len(seeds) < k:
-        d = np.min(
-            np.linalg.norm(points[:, None, :] - points[seeds][None, :, :], axis=2),
-            axis=1,
-        )
-        seeds.append(int(np.argmax(d)))
-    centres = points[seeds].astype(np.float64)
-    labels = np.zeros(n, dtype=np.int64)
-    for _ in range(iterations):
-        d = np.linalg.norm(points[:, None, :] - centres[None, :, :], axis=2)
-        new_labels = np.argmin(d, axis=1)
-        if np.array_equal(new_labels, labels):
-            break
-        labels = new_labels
-        for c in range(k):
-            sel = points[labels == c]
-            if sel.shape[0]:
-                centres[c] = sel.mean(axis=0)
-    return labels
+    """Reserve a region per component, then prioritise the longest unserved path."""
+    spare = max_pockets - len(components)
+    options = [
+        _options(points, limit=spare + 1, min_voxels=min_voxels, pitch=pitch)
+        for points in components
+    ]
+    current = [next(it) for it in options]
+    active = list(range(len(components)))
+    while spare and active:
+        i = max(active, key=lambda i: current[i].farthest)
+        candidate = next(options[i], None)
+        if candidate is None or len(candidate.regions) - len(current[i].regions) > spare:
+            active.remove(i)
+            continue
+        spare -= len(candidate.regions) - len(current[i].regions)
+        current[i] = candidate
+    return [region for group in current for region in group.regions]

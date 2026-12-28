@@ -15,10 +15,15 @@ from __future__ import annotations
 import csv
 import html
 import json
+import string
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from spolia.chem.pdbqt import element_for_atom_type
+from spolia.core.atomic import atomic_path, write_text
+from spolia.core.errors import InputFormatInvalid, InputUnreadable
 
 CAVEATS = (
     "The set score is NOT a predicted binding affinity. Vina scores are not "
@@ -36,6 +41,9 @@ CAVEATS = (
     "alongside every raw affinity.",
     "The receptor is rigid, so which sub-pockets exist is a property of the one "
     "conformer supplied.",
+    "Library import neutralizes formal charges by default. Spolia does not "
+    "predict protonation states at physiological pH. To retain preassigned "
+    "charges, import the chosen species with --no-neutralize.",
 )
 
 
@@ -57,6 +65,8 @@ class ReportInputs:
     library: str | None
     spolia_version: str
     title: str | None = None
+    score_fn: str | None = None
+    quality_method: str | None = None
 
     @classmethod
     def from_payload(
@@ -69,6 +79,8 @@ class ReportInputs:
         title: str | None = None,
     ) -> ReportInputs:
         return cls(
+            score_fn=payload.get("score_fn"),
+            quality_method=payload.get("quality_method"),
             sets=payload.get("sets", []),
             search=payload.get("search", {}),
             space=payload.get("space", {}),
@@ -91,6 +103,8 @@ def build_json(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
         "title": inputs.title or "spolia fragment sets",
         "receptor": inputs.receptor,
         "library": inputs.library,
+        "score_fn": inputs.score_fn,
+        "quality_method": inputs.quality_method,
         "search": inputs.search,
         "space": inputs.space,
         "subpockets": inputs.subpockets,
@@ -100,7 +114,7 @@ def build_json(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
         "sets": inputs.sets[:top_k],
         "caveats": list(CAVEATS),
     }
-    _write(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    write_text(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return path
 
 
@@ -112,8 +126,15 @@ def build_csv(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
         "set_score_per_fragment",
         "fragment_id",
         "mode_index",
+        "score_fn",
         "inter",
+        "vinardo",
+        "quality_method",
+        "quality",
+        "set_voxel_coverage",
         "ligand_efficiency",
+        "vina_ligand_efficiency",
+        "vinardo_ligand_efficiency",
         "heavy_atoms",
         "subpocket",
         "centroid_x",
@@ -124,9 +145,7 @@ def build_csv(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
         "implied_linked_heavy_atoms",
         "implied_exceeds_lead_like",
     )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with tmp.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_path(path) as tmp, tmp.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(fields))
         writer.writeheader()
         for rank, entry in enumerate(inputs.sets[:top_k], 1):
@@ -140,8 +159,19 @@ def build_csv(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
                         "set_score_per_fragment": entry.get("score_per_fragment"),
                         "fragment_id": frag.get("fragment_id"),
                         "mode_index": frag.get("mode_index"),
+                        "score_fn": inputs.score_fn,
                         "inter": frag.get("inter"),
+                        "vinardo": frag.get("vinardo"),
+                        "quality_method": inputs.quality_method,
+                        "quality": frag.get("quality"),
+                        "set_voxel_coverage": entry.get("terms", {}).get(
+                            "voxel_coverage"
+                        ),
                         "ligand_efficiency": frag.get("ligand_efficiency"),
+                        "vina_ligand_efficiency": frag.get("vina_ligand_efficiency"),
+                        "vinardo_ligand_efficiency": frag.get(
+                            "vinardo_ligand_efficiency"
+                        ),
                         "heavy_atoms": frag.get("heavy_atoms"),
                         "subpocket": frag.get("subpocket"),
                         "centroid_x": centroid[0],
@@ -155,8 +185,35 @@ def build_csv(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
                         "implied_exceeds_lead_like": implied.get("exceeds_lead_like"),
                     }
                 )
-    tmp.replace(path)
     return path
+
+
+def _value(number: float | None) -> str:
+    return "—" if number is None else str(number)
+
+
+def _efficiency_text(frag: dict[str, Any]) -> str:
+    if "vina_ligand_efficiency" in frag:
+        return (
+            f"Vina LE {_value(frag.get('vina_ligand_efficiency'))} / "
+            f"Vinardo LE {_value(frag.get('vinardo_ligand_efficiency'))}"
+        )
+    return f"LE {_value(frag.get('ligand_efficiency'))}"
+
+
+def _quality_text(inputs: ReportInputs) -> str:
+    if inputs.quality_method == "mean_percentile_rank":
+        return (
+            "mean_percentile_rank (0–1). Vina and Vinardo have equal weight. "
+            "Each ranks LE-adjusted quality among eligible poses before shortlisting, "
+            "using the same Vina coordinates."
+        )
+    return inputs.quality_method or "unknown"
+
+
+def _coverage_text(entry: dict[str, Any]) -> str:
+    value = entry.get("terms", {}).get("voxel_coverage")
+    return "unavailable" if value is None else f"{value:.2%}"
 
 
 def build_markdown(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
@@ -178,9 +235,11 @@ def build_markdown(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
         "",
         "| | |",
         "|---|---|",
+        f"| scoring | `{inputs.score_fn or 'unknown'}` |",
+        f"| quality method | {_quality_text(inputs)} |",
         f"| sampler | `{s.get('sampler')}` |",
         f"| optimality | **{s.get('optimality')}** |",
-        f"| trials | {s.get('trials')} of {s.get('space_size')} encoded points |",
+        f"| trials | {s.get('trials')} trials, {s.get('unique_points', 'unknown')} unique of {s.get('space_size')} encoded points |",
         f"| sub-pockets | {inputs.subpockets.get('count')} found, "
         f"{inputs.subpockets.get('occupied')} holding poses "
         f"({inputs.subpockets.get('method')} route) |",
@@ -211,7 +270,7 @@ def build_markdown(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
             "| sampler | best score | trials |",
             "|---|---|---|",
         ]
-        for name in ("tpe", "nsga2", "random"):
+        for name in ("tpe", "random"):
             if name in c:
                 lines.append(
                     f"| `{name}` | {c[name].get('best_score')} | {c[name].get('trials')} |"
@@ -228,15 +287,17 @@ def build_markdown(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
             "",
             f"Clashes: {geom.get('clashes')}. "
             f"Closest centroid separation: {geom.get('min_centroid_dist')} A. "
-            f"Sub-pockets: {geom.get('subpockets')}.",
+            f"Sub-pockets: {geom.get('subpockets')}. "
+            f"Cavity coverage {_coverage_text(entry)}.",
             "",
-            "| fragment | mode | inter (kcal/mol) | ligand efficiency | heavy atoms | sub-pocket |",
-            "|---|---|---|---|---|---|",
+            "| fragment | mode | inter (kcal/mol) | Vinardo | quality | ligand efficiency | heavy atoms | sub-pocket |",
+            "|---|---|---|---|---|---|---|---|",
         ]
         for frag in entry.get("fragments", []):
             lines.append(
                 f"| `{frag.get('fragment_id')}` | {frag.get('mode_index')} | "
-                f"{frag.get('inter')} | {frag.get('ligand_efficiency')} | "
+                f"{frag.get('inter')} | {_value(frag.get('vinardo'))} | "
+                f"{_value(frag.get('quality'))} | {_efficiency_text(frag)} | "
                 f"{frag.get('heavy_atoms')} | {frag.get('subpocket')} |"
             )
         warn = (
@@ -251,7 +312,7 @@ def build_markdown(inputs: ReportInputs, path: Path, *, top_k: int) -> Path:
             f"atoms (MW about {implied.get('approx_mw')}).{warn}",
             "",
         ]
-    _write(path, "\n".join(lines) + "\n")
+    write_text(path, "\n".join(lines) + "\n")
     return path
 
 
@@ -277,7 +338,9 @@ def build_html(
                 f"<div class=frag>{art}"
                 f"<div class=fid>{html.escape(fid)}</div>"
                 f"<div class=nums>inter <b>{frag.get('inter')}</b>"
-                f" &middot; LE <b>{frag.get('ligand_efficiency')}</b>"
+                f" &middot; Vinardo {html.escape(_value(frag.get('vinardo')))}"
+                f" &middot; quality {html.escape(_value(frag.get('quality')))}"
+                f" &middot; <b>{html.escape(_efficiency_text(frag))}</b>"
                 f" &middot; {frag.get('heavy_atoms')} heavy"
                 f" &middot; sub-pocket {frag.get('subpocket')}</div></div>"
             )
@@ -293,7 +356,8 @@ def build_html(
             f"<small>({entry.get('score_per_fragment')} per fragment)</small></h3>"
             f"<p class=meta>Clashes {geom.get('clashes')} &middot; "
             f"closest centroids {geom.get('min_centroid_dist')} &Aring; &middot; "
-            f"sub-pockets {html.escape(str(geom.get('subpockets')))}</p>"
+            f"sub-pockets {html.escape(str(geom.get('subpockets')))} &middot; "
+            f"cavity coverage {_coverage_text(entry)}</p>"
             f"<div class=frags>{''.join(cards)}</div>"
             f"<p class=meta>Linked whole: {implied.get('heavy_atoms')} heavy atoms, "
             f"MW about {implied.get('approx_mw')}.</p>{lead}</section>"
@@ -348,9 +412,11 @@ library <code>{html.escape(inputs.library or "unknown")}</code></p>
 
 <h2>Search</h2>
 <table>
+<tr><th>scoring</th><td>{html.escape(inputs.score_fn or "unknown")}</td></tr>
+<tr><th>quality method</th><td>{html.escape(_quality_text(inputs))}</td></tr>
 <tr><th>sampler</th><td><code>{html.escape(str(s.get("sampler")))}</code></td></tr>
 <tr><th>optimality</th><td><b>{html.escape(str(s.get("optimality")))}</b></td></tr>
-<tr><th>trials</th><td>{s.get("trials")} of {s.get("space_size")} encoded points</td></tr>
+<tr><th>trials</th><td>{s.get("trials")} trials, {s.get("unique_points", "unknown")} unique of {s.get("space_size")} encoded points</td></tr>
 <tr><th>sub-pockets</th><td>{inputs.subpockets.get("count")} found,
 {inputs.subpockets.get("occupied")} holding poses
 ({html.escape(str(inputs.subpockets.get("method")))} route)</td></tr>
@@ -362,7 +428,7 @@ library <code>{html.escape(inputs.library or "unknown")}</code></p>
 {"".join(rows)}
 </body></html>
 """
-    _write(path, doc)
+    write_text(path, doc)
     return path
 
 
@@ -377,11 +443,11 @@ def _structure_svgs(inputs: ReportInputs, top_k: int) -> dict[str, str]:
     if not smiles:
         return {}
     try:
-        from rdkit import Chem, RDLogger
+        from rdkit import Chem, rdBase
         from rdkit.Chem.Draw import rdMolDraw2D
     except ImportError:
         return {}
-    RDLogger.DisableLog("rdApp.*")
+    rdBase.DisableLog("rdApp.*")
 
     out: dict[str, str] = {}
     for fid, smi in smiles.items():
@@ -390,12 +456,54 @@ def _structure_svgs(inputs: ReportInputs, top_k: int) -> dict[str, str]:
             continue
         drawer = rdMolDraw2D.MolDraw2DSVG(220, 150)
         opts = drawer.drawOptions()
-        opts.clearBackground = False
+        opts.clearBackground = False  # type: ignore[assignment]  # RDKit stubs mis-type this boolean setter
         rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
         drawer.FinishDrawing()
         svg = drawer.GetDrawingText()
         out[fid] = svg[svg.index("<svg") :] if "<svg" in svg else ""
     return out
+
+
+def complex_layout(
+    receptor_pdbqt: Path, poses: list[dict[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """Determine the same available chain IDs for both PDB and PyMOL output."""
+    try:
+        atoms = [
+            line
+            for line in receptor_pdbqt.read_text().splitlines()
+            if line.startswith(("ATOM  ", "HETATM"))
+        ]
+    except OSError as exc:
+        raise InputUnreadable(
+            f"Cannot read the prepared receptor {receptor_pdbqt}.",
+            details={"path": str(receptor_pdbqt)},
+        ) from exc
+
+    if not atoms or any(len(line) < 54 for line in atoms):
+        raise InputFormatInvalid(
+            "The prepared receptor has missing or incomplete PDBQT atom records.",
+            details={"path": str(receptor_pdbqt)},
+            hint="Check the receptor input with the human and repeat spolia receptor prepare --json.",
+        )
+    used = {line[21] for line in atoms}
+    chains = [
+        c
+        for c in string.ascii_uppercase + string.digits + string.ascii_lowercase
+        if c not in used
+    ]
+    total = len(atoms) + sum(len(pose["coords"]) for pose in poses)
+    if len(poses) > len(chains) or total > 99_999:
+        raise InputFormatInvalid(
+            "The complex exceeds PDB chain or atom serial limits.",
+            details={
+                "atoms": total,
+                "available_chains": len(chains),
+                "fragments": len(poses),
+            },
+            hint="Export the fragments separately with spolia select export --format sdf --json.",
+        )
+    return atoms, chains[: len(poses)]
 
 
 def build_complex_pdb(
@@ -413,18 +521,18 @@ def build_complex_pdb(
         "REMARK   Each fragment is a separate chain, residue LIG.",
         "REMARK   The set score is NOT a predicted affinity; see report.json.",
     ]
-    serial = 1
-    for line in receptor_pdbqt.read_text().splitlines():
-        if line.startswith(("ATOM", "HETATM")):
-            # Renumber the serial but keep every other column exactly as the
-            # prepared receptor had it.
-            lines.append(f"ATOM  {serial:>5d}{line[11:54]}  1.00  0.00")
-            serial += 1
+    atoms, chains = complex_layout(receptor_pdbqt, poses)
+    for serial, line in enumerate(atoms, 1):
+        # PDBQT's final field is an AutoDock type, e.g. aromatic A or HD.
+        element = element_for_atom_type(line.split()[-1]).upper()
+        lines.append(
+            f"{line[:6]}{serial:>5d}{line[11:54]}  1.00  0.00          {element:>2s}"
+        )
     lines.append("TER")
 
-    chains = "ABCDEFGH"
+    serial = len(atoms) + 1
     for index, pose in enumerate(poses):
-        chain = chains[index % len(chains)]
+        chain = chains[index]
         for atom_index, (element, (x, y, z)) in enumerate(
             zip(pose["elements"], pose["coords"], strict=True), 1
         ):
@@ -444,7 +552,7 @@ def build_complex_pdb(
             serial += 1
         lines.append("TER")
     lines.append("END")
-    _write(path, "\n".join(lines) + "\n")
+    write_text(path, "\n".join(lines) + "\n")
     return path
 
 
@@ -480,12 +588,14 @@ def _hetatm_line(
     row[46:54] = f"{z:>8.3f}"
     row[54:60] = "  1.00"
     row[60:66] = "  0.00"
-    row[76:78] = f"{element:>2s}"
+    row[76:78] = f"{element.upper():>2s}"
     return "".join(row).rstrip()
 
 
 def build_sdf(path: Path, *, poses: list[dict[str, Any]]) -> Path:
     """The chosen fragments as a multi-molecule SDF, with their docked pose."""
+    from spolia.report.poses import sdf_properties
+
     blocks: list[str] = []
     for pose in poses:
         coords = pose["coords"]
@@ -500,29 +610,15 @@ def build_sdf(path: Path, *, poses: list[dict[str, Any]]) -> Path:
             f"{x:10.4f}{y:10.4f}{z:10.4f} {el:<3s} 0  0  0  0  0  0  0  0  0  0  0  0"
             for el, (x, y, z) in zip(elements, coords, strict=True)
         ]
-        props = [
-            "M  END",
-            "> <inter_kcal_per_mol>",
-            str(pose.get("inter", "")),
-            "",
-            "> <ligand_efficiency>",
-            str(pose.get("ligand_efficiency", "")),
-            "",
-            "> <subpocket>",
-            str(pose.get("subpocket", "")),
-            "",
+        props = ["M  END"]
+        for key, value in sdf_properties(pose).items():
+            props += [f"> <{key}>", value, ""]
+        props += [
             "> <note>",
             "Score is a ranking signal, not a predicted affinity.",
             "",
             "$$$$",
         ]
         blocks.append("\n".join(header + atoms + props))
-    _write(path, "\n".join(blocks) + "\n")
+    write_text(path, "\n".join(blocks) + "\n")
     return path
-
-
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)

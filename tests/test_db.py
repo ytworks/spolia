@@ -371,3 +371,213 @@ def test_a_newer_schema_is_refused_by_both_doors(tmp_path: Path) -> None:
         db.reader(path)
     with pytest.raises(WorkdirVersionMismatch):
         db.connect(path)
+
+
+def test_legacy_pose_cache_is_readable_and_migrates_only_on_write(
+    workdir: Path, fixtures: Path
+) -> None:
+    import shutil
+
+    from tests.cli_harness import run
+
+    from spolia.core.paths import Workdir
+
+    wd = Workdir.resolve(workdir).ensure()
+    shutil.copyfile(fixtures / "cache" / "poses.sqlite", wd.db)
+    original = wd.db.read_bytes()
+    con = db.reader(wd.db, snapshot=True)
+    assert con is not None
+    try:
+        legacy = con.execute("SELECT * FROM poses LIMIT 1").fetchone()
+        assert "coord_codec" not in set(legacy.keys())
+        assert db.coordinate_bytes(legacy) == legacy["coords"]
+        count = con.execute("SELECT COUNT(*) FROM poses").fetchone()[0]
+    finally:
+        con.close()
+
+    preview = run("cache", "migrate", "--dry-run", "--json")
+    assert preview.exit_code == 0, preview.stdout
+    assert preview.json["result"]["database_schema"] == 1
+    assert (
+        f"database schema 1 -> {db.SCHEMA_VERSION}" in preview.json["result"]["actions"]
+    )
+    assert wd.db.read_bytes() == original
+    assert list(wd.db_dir.iterdir()) == [wd.db]
+
+    migrated = run("cache", "migrate", "--json")
+    assert migrated.exit_code == 0, migrated.stdout
+    assert migrated.json["result"]["database_schema"] == db.SCHEMA_VERSION
+    assert run("cache", "migrate", "--json").json["status"] == "noop"
+    with db.writer(wd.db) as con:
+        assert (
+            con.execute("SELECT COUNT(*) FROM poses WHERE coord_codec='raw'").fetchone()[
+                0
+            ]
+            == count
+        )
+        raw = con.execute(
+            "SELECT * FROM poses WHERE dock_key=? AND mode_index=?",
+            (legacy["dock_key"], legacy["mode_index"]),
+        ).fetchone()
+        assert db.coordinate_bytes(raw) == raw["coords"] == legacy["coords"]
+
+
+def test_new_docks_upgrade_a_v1_store_and_mix_raw_and_compressed_poses(
+    tmp_path: Path, fixtures: Path
+) -> None:
+    import shutil
+
+    from spolia.core.errors import WorkdirDatabaseCorrupt
+
+    path = tmp_path / "poses.sqlite"
+    shutil.copyfile(fixtures / "cache" / "poses.sqlite", path)
+    pose = dict(
+        inter=-5.0,
+        total=-5.0,
+        n_atoms=10,
+        heavy_atoms=10,
+        centroid=(0.0, 0.0, 0.0),
+        radius_max=0.0,
+        coords=bytes(120),
+        atom_types=",".join(["C"] * 10),
+    )
+    with db.writer(path) as con:
+        db.upsert_dock(con, _row(4, -5.0))
+        for index, compress in enumerate((False, True)):
+            db.insert_poses(
+                con, "dk4", [dict(pose, mode_index=index)], compress_poses=compress
+            )
+
+    con = db.reader(path)
+    assert con is not None
+    try:
+        assert db._check_schema_version(con) == db.SCHEMA_VERSION
+        rows = list(db.load_poses(con, receptor_key="rk", box_key="bk"))
+        assert [r["coord_codec"] for r in rows] == ["raw", "zstd"]
+        assert rows[0]["coords"] != rows[1]["coords"]
+        assert all(db.coordinate_bytes(r) == pose["coords"] for r in rows)
+        compressed = dict(rows[1])
+        blob = compressed["coords"]
+        for damaged in (blob[:-1], blob + b"extra", blob[:-1] + bytes([blob[-1] ^ 1])):
+            with pytest.raises(WorkdirDatabaseCorrupt):
+                db.coordinate_bytes({**compressed, "coords": damaged})
+        with pytest.raises(WorkdirDatabaseCorrupt):
+            db.coordinate_bytes({**compressed, "n_atoms": 11})
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize(
+    ("codec", "data"),
+    [("raw", b"short"), ("zstd", b"broken"), ("unknown", bytes(12)), ("raw", "x" * 12)],
+)
+def test_invalid_pose_payload_is_a_store_error(codec: str, data: bytes | str) -> None:
+    from spolia.core.errors import WorkdirDatabaseCorrupt
+
+    with pytest.raises(WorkdirDatabaseCorrupt) as caught:
+        db.coordinate_bytes({"coord_codec": codec, "coords": data, "n_atoms": 1})
+    assert caught.value.details == {"codec": codec, "expected_bytes": 12}
+
+
+def test_preview_of_idle_wal_database_creates_no_sidecars(workdir: Path) -> None:
+    from tests.cli_harness import run
+
+    from spolia.core.paths import Workdir
+
+    wd = Workdir.resolve(workdir).ensure()
+    _seed(wd.db)
+    original = wd.db.read_bytes()
+    assert list(wd.db_dir.iterdir()) == [wd.db]
+    for cmd in ("migrate", "stats"):
+        preview = run("cache", cmd, "--dry-run", "--json")
+        assert preview.exit_code == 0, preview.stdout
+        assert list(wd.db_dir.iterdir()) == [wd.db]
+        assert wd.db.read_bytes() == original
+
+
+def test_migrate_refuses_a_malformed_database_version(workdir: Path) -> None:
+    from tests.cli_harness import run
+
+    from spolia.core.paths import Workdir
+
+    wd = Workdir.resolve(workdir).ensure()
+    with db.writer(wd.db) as con:
+        con.execute("UPDATE meta SET value='broken' WHERE key='schema_version'")
+    original = wd.db.read_bytes()
+    for args in (["--dry-run"], []):
+        result = run("cache", "migrate", *args, "--json")
+        assert result.exit_code == result.json["exit_code"] == 13
+        assert result.json["error"]["code"] == "WORKDIR_DATABASE_CORRUPT"
+        assert wd.db.read_bytes() == original
+
+
+def test_preview_reads_the_active_wal_and_keeps_a_consistent_snapshot(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "poses.sqlite"
+    _seed(path)
+    with db.writer(path) as writer:
+        db.upsert_dock(writer, _row(8, -4.0))
+        preview = db.reader(path, snapshot=True)
+        assert preview is not None
+        try:
+            assert db.count_docks(preview, receptor_key="rk", box_key="bk") == 5
+            db.upsert_dock(writer, _row(9, -1.0))
+            assert db.count_docks(preview, receptor_key="rk", box_key="bk") == 5
+            reader = db.reader(path)
+            assert reader is not None
+            try:
+                assert db.count_docks(reader, receptor_key="rk", box_key="bk") == 6
+            finally:
+                reader.close()
+        finally:
+            preview.close()
+
+
+def test_replacing_one_mode_changes_the_shortlist_identity_at_the_same_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spolia.config.models import SpoliaConfig
+    from spolia.core.paths import Workdir
+    from spolia.docking import plan
+    from spolia.select.keys import shortlist_identity
+
+    wd = Workdir.resolve(tmp_path)
+    _seed(wd.db)
+    docks = tuple(
+        plan.PlannedDock(key, key, key, tmp_path / key, True) for key in ("dk0", "dk1")
+    )
+    planned = plan.DockPlan("library", docks, (), 2, {}, {})
+    monkeypatch.setattr(plan, "plan_docks", lambda *args, **kwargs: planned)
+    with db.writer(wd.db) as con:
+
+        def identity():
+            return shortlist_identity(
+                SpoliaConfig(), wd, con=con, receptor_key="rk", box_key="bk"
+            )
+
+        original = identity()
+        assert original[1:3] == (4, 2)
+        con.execute("UPDATE poses SET mode_index=9 WHERE dock_key='dk3' AND mode_index=1")
+        assert identity() == original
+        con.execute("UPDATE poses SET mode_index=9 WHERE dock_key='dk0' AND mode_index=1")
+        changed = identity()
+        assert changed[0] != original[0]
+        assert changed[1:] == original[1:]
+        con.execute("UPDATE docks SET status='fail_worker' WHERE dock_key='dk1'")
+        assert db.stored_modes(
+            con, receptor_key="rk", box_key="bk", dock_keys=planned.dock_keys
+        ) == [("dk0", "0,9", *original.generations["dk0"])]
+
+        # A completed replacement may have the exact same set of mode IDs.
+        # Old runs may lack a run ID, so the timestamp is significant too.
+        before = identity()
+        con.execute("UPDATE docks SET created_at=created_at+1 WHERE dock_key='dk0'")
+        changed = identity()
+        assert before.key != changed.key
+        assert before.n_poses == changed.n_poses
+        con.execute("UPDATE docks SET run_id='replacement' WHERE dock_key='dk0'")
+        assert identity().key != changed.key
+        unchanged = identity()
+        con.execute("UPDATE docks SET run_id='unrelated' WHERE dock_key='dk3'")
+        assert identity() == unchanged

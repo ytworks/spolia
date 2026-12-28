@@ -223,6 +223,5 @@ Read this before reporting findings to a human.
   random on a small space is a *correct* outcome, not a failure.
 - `SUBPOCKETS_NOT_RESOLVED` means coverage could not discriminate at all,
   because only one region held any pose. Prefer `--subpockets receptor`, which
-  decomposes the cavity independently of the scoring function; clustering pose
-  hot spots resolves one region on real data where the cavity route resolves
-  five.
+  decomposes the cavity independently of the scoring function. Check both
+  the number of regions found and how many contain shortlisted poses.

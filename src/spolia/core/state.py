@@ -119,21 +119,25 @@ def _prepare_status(wd: Workdir, cfg: SpoliaConfig, library: StageStatus) -> Sta
     Reports ``partial`` with the exact shortfall so an agent can tell a genuine
     gap from a handful of molecules Meeko could not parameterize.
     """
-    from spolia.chem.manifest import read_manifest
+    from spolia.chem.manifest import read_manifest, work_entries
     from spolia.chem.preparer import prep_params
     from spolia.core.hashing import ligand_key
     from spolia.core.provenance import key_tool_versions
 
     st = StageStatus(name="library-prepare")
-    name = cfg.library_import.name
+    name = cfg.library_prepare.name
+    if name == "default":
+        name = cfg.library_import.name
+    st.detail = {"library": name}
     manifest_path = wd.library_manifest(name)
-    if library.state is StageState.MISSING or not manifest_path.is_file():
+    if not manifest_path.is_file():
+        st.reason = "manifest_missing"
         return st
 
     params = prep_params(cfg.library_prepare)
     tool_versions = key_tool_versions(ignore=cfg.project.ignore_tool_versions)
     expected = present = 0
-    for entry in read_manifest(manifest_path):
+    for entry in work_entries(read_manifest(manifest_path)):
         expected += 1
         lk = ligand_key(
             inchikey=entry.fragment_id,
@@ -157,13 +161,7 @@ def _prepare_status(wd: Workdir, cfg: SpoliaConfig, library: StageStatus) -> Sta
 
 
 def _receptor_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
-    """Readiness of ``receptor prepare``, read from disk rather than config.
-
-    A receptor prepared earlier -- possibly with the box passed as flags rather
-    than written to spolia.toml -- is still prepared, so this reports what
-    exists on disk and only calls it stale when the configured box genuinely
-    does not match any of it.
-    """
+    """Check the same receptor, box and cleaning policy as docking."""
     from spolia.receptor.prepare import read_meta
 
     st = StageStatus(name="receptor-prepare")
@@ -192,36 +190,46 @@ def _receptor_status(wd: Workdir, cfg: SpoliaConfig) -> StageStatus:
             for m in prepared[:5]
         ],
     }
-    st.key = str(prepared[0].get("receptor_key") or "")
-    st.state = StageState.READY
+    from spolia.core.errors import InputUnreadable, ReceptorAmbiguous, ReceptorNotPrepared
+    from spolia.receptor.resolve import resolve_receptor
 
-    # If the current config names a complete box, check it matches something.
-    if cfg.receptor.box.is_complete and cfg.receptor.pdb is not None:
-        from spolia.core.hashing import box_key as make_box_key
-
-        wanted = make_box_key(center=cfg.receptor.box.center, size=cfg.receptor.box.size)
-        if not any(m.get("box_key") == wanted for m in prepared):
-            st.state = StageState.STALE
+    try:
+        resolved = resolve_receptor(wd, cfg)
+    except ReceptorAmbiguous:
+        st.state = StageState.STALE
+        st.reason = "receptor_ambiguous"
+    except InputUnreadable:
+        st.state = StageState.STALE
+        st.reason = "receptor_input_unreadable"
+    except ReceptorNotPrepared as exc:
+        st.state = StageState.STALE
+        if "wanted_box_key" in exc.details:
             st.reason = "box_changed"
             st.changed_params = ["receptor.box"]
+        else:
+            st.reason = "params_changed"
+            from spolia.receptor.prepare import clean_params
+
+            old = prepared[0].get("clean_params") or {}
+            st.changed_params = [
+                f"receptor.{k}"
+                for k, v in clean_params(cfg.receptor).items()
+                if isinstance(old, dict) and old.get(k) != v
+            ] or ["receptor.pdb"]
+    else:
+        st.state = StageState.READY
+        st.key = str(resolved["receptor_key"])
     return st
 
 
 def _resolved_receptor(wd: Workdir, cfg: SpoliaConfig) -> dict[str, Any] | None:
-    """The prepared receptor the later stages would use, if it is unambiguous."""
-    from spolia.receptor.prepare import read_meta
+    from spolia.core.errors import SpoliaError
+    from spolia.receptor.resolve import resolve_receptor
 
-    prepared = [
-        m for d in wd.iter_prepared_receptors() if (m := read_meta(d / "meta.json"))
-    ]
-    if not prepared:
+    try:
+        return resolve_receptor(wd, cfg)
+    except SpoliaError:
         return None
-    if cfg.receptor.box.is_complete:
-        from spolia.core.hashing import box_key as make_box_key
-
-        want = make_box_key(center=cfg.receptor.box.center, size=cfg.receptor.box.size)
-        prepared = [m for m in prepared if m.get("box_key") == want]
-    return prepared[0] if len(prepared) == 1 else None
 
 
 @dataclass
@@ -251,6 +259,7 @@ class _Facts:
     selection: Any = None
     #: The select key the current configuration implies.
     select_key: str | None = None
+    spheres_error: str | None = None
 
     @property
     def receptor_keys(self) -> tuple[str, str]:
@@ -277,7 +286,7 @@ def _unusable_workdir_errors() -> tuple[type[BaseException], ...]:
 _UNUSABLE_WORKDIR = _unusable_workdir_errors()
 
 
-def gather(wd: Workdir, cfg: SpoliaConfig) -> _Facts:
+def gather(wd: Workdir, cfg: SpoliaConfig, *, preview: bool = False) -> _Facts:
     """Read the workdir once, through the commands' own helpers."""
     facts = _Facts()
     facts.receptor = _resolved_receptor(wd, cfg)
@@ -285,7 +294,23 @@ def gather(wd: Workdir, cfg: SpoliaConfig) -> _Facts:
         return facts
 
     from spolia.core import db
+    from spolia.core.errors import InputFormatInvalid, InputUnreadable, InvalidArgument
     from spolia.docking.plan import plan_docks
+    from spolia.select.keys import (
+        select_key_for,
+        shortlist_identity,
+        subpockets_file_digest,
+    )
+
+    digest_of_file = None
+    try:
+        digest_of_file = subpockets_file_digest(cfg.select)
+    except InvalidArgument:
+        facts.spheres_error = "subpockets_file_not_configured"
+    except InputUnreadable:
+        facts.spheres_error = "subpockets_file_missing"
+    except InputFormatInvalid:
+        facts.spheres_error = "subpockets_file_invalid"
 
     rk, bk = facts.receptor_keys
     try:
@@ -298,53 +323,32 @@ def gather(wd: Workdir, cfg: SpoliaConfig) -> _Facts:
         shard=cfg.dock.shard, max_fragments=cfg.dock.max_fragments
     )
 
-    if not db.is_initialized(wd.db):
-        return facts
-
-    from spolia.select.keys import select_key_for, shortlist_identity
-
     try:
-        con = db.reader(wd.db)
+        with db.read_transaction(wd.db, preview=preview) as con:
+            if con is None:
+                return facts
+            states = db.dock_pose_counts(
+                con, receptor_key=rk, box_key=bk, dock_keys=facts.plan.dock_keys
+            )
+            facts.dock_states = {
+                key: _Satisfaction(state, cfg.dock.store_poses)
+                for key, state in states.items()
+            }
+            facts.selection = shortlist_identity(
+                cfg, wd, receptor_key=rk, box_key=bk, con=con, plan=facts.full_plan
+            )
     except _UNUSABLE_WORKDIR:
-        # A database this spolia cannot read is not a state to describe: every
-        # other command refuses it, and reporting "dock is missing" sent the
-        # caller to a command that then exited 13.
+        # Directing the user to dock would just return schema mismatch again.
         raise
     except Exception:
         return facts
-    if con is None:
-        return facts
-    try:
-        states = db.dock_pose_counts(
-            con, receptor_key=rk, box_key=bk, dock_keys=facts.plan.dock_keys
-        )
-        facts.dock_states = {
-            key: _Satisfaction(state, cfg.dock.store_poses)
-            for key, state in states.items()
-        }
-        facts.selectable_poses = db.count_poses(
-            con, receptor_key=rk, box_key=bk, dock_keys=facts.full_plan.dock_keys
-        )
-        try:
-            facts.selection = shortlist_identity(
-                cfg, wd, receptor_key=rk, box_key=bk, con=con
-            )
-        except Exception:
-            facts.selection = None
-    finally:
-        con.close()
 
     if facts.selection is not None:
-        digest_of_file = None
-        if cfg.select.subpockets == "file" and cfg.select.subpockets_file:
-            if not Path(cfg.select.subpockets_file).is_file():
-                return facts
-            from spolia.core.hashing import file_digest
-
-            digest_of_file = file_digest(Path(cfg.select.subpockets_file))
-        facts.select_key = select_key_for(
-            cfg, shortlist_key=facts.selection[0], subpockets_digest=digest_of_file
-        )
+        facts.selectable_poses = facts.selection.n_poses
+        if facts.spheres_error is None:
+            facts.select_key = select_key_for(
+                cfg, shortlist_key=facts.selection.key, subpockets_digest=digest_of_file
+            )
     return facts
 
 
@@ -379,7 +383,7 @@ def _dock_status(
     from selection's own precondition.
     """
     st = StageStatus(name="dock")
-    if prepare.state is StageState.MISSING or receptor.state is StageState.MISSING:
+    if receptor.state is not StageState.READY:
         return st
     if facts.receptor is None:
         st.reason = "receptor_ambiguous"
@@ -417,23 +421,17 @@ def _dock_status(
 
 
 def _subpockets_status(
-    wd: Workdir, cfg: SpoliaConfig, receptor: StageStatus
+    cfg: SpoliaConfig, receptor: StageStatus, facts: _Facts
 ) -> StageStatus:
     """Sub-pockets are derived inside ``select``, so the stage is ready as soon
     as the route it is configured to use is available."""
     st = StageStatus(name="subpockets")
-    if receptor.state is StageState.MISSING:
+    if receptor.state is not StageState.READY:
         return st
     st.detail = {"method": cfg.select.subpockets}
-    if cfg.select.subpockets == "file":
-        from pathlib import Path as _Path
-
-        if not cfg.select.subpockets_file:
-            st.reason = "subpockets_file_not_configured"
-            return st
-        if not _Path(cfg.select.subpockets_file).is_file():
-            st.reason = "subpockets_file_missing"
-            return st
+    if facts.spheres_error:
+        st.reason = facts.spheres_error
+        return st
     st.state = StageState.READY
     return st
 
@@ -445,9 +443,10 @@ def _select_status(cfg: SpoliaConfig, facts: _Facts, wd: Workdir) -> StageStatus
     a selection is possible where the command would refuse, nor call a stored
     selection current when the key has moved.
     """
+    from spolia.core.errors import StageNotReady
+
     st = StageStatus(name="select")
-    root = wd.root / "results" / "select"
-    found = sorted(root.glob("*/sets.json")) if root.is_dir() else []
+    found = wd.selection_files("sets.json")
     st.detail = {"selections": len(found), "poses_selectable": facts.selectable_poses}
 
     if facts.selection is None:
@@ -461,7 +460,13 @@ def _select_status(cfg: SpoliaConfig, facts: _Facts, wd: Workdir) -> StageStatus
         return st
 
     st.key = facts.select_key
-    if (wd.select_dir(facts.select_key) / "sets.json").is_file():
+    try:
+        saved = wd.read_selection(facts.select_key, allow_legacy=True)
+    except StageNotReady:
+        st.state = StageState.FAILED
+        st.reason = "invalid_saved_selection"
+        return st
+    if saved is not None:
         st.state = StageState.READY
         return st
     if found:
@@ -506,7 +511,13 @@ def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> Stage
     st.detail = {"reports": len(manifests)}
     if not manifests:
         return st
+    if select.state is not StageState.READY or select.key is None:
+        st.state = StageState.STALE
+        st.reason = "no current selection"
+        return st
     wanted_formats = set(cfg.report.format)
+    if not cfg.report.include_poses:
+        wanted_formats -= {"sdf", "pdb-complex"}
     for path in reversed(manifests):
         try:
             manifest = json.loads(path.read_text())
@@ -516,7 +527,7 @@ def _report_status(wd: Workdir, cfg: SpoliaConfig, select: StageStatus) -> Stage
         # the --select-key the select stage suggests are both short.
         from spolia.core.hashing import short
 
-        if select.key is not None and manifest.get("select_key") != short(select.key):
+        if manifest.get("select_key") != short(select.key):
             continue
         covered = _covered_formats(manifest)
         if covered is None:
@@ -593,6 +604,7 @@ def collect(
     cfg: SpoliaConfig,
     *,
     config_path: str | None = None,
+    preview: bool = False,
 ) -> dict[str, Any]:
     """Assemble the full status payload."""
     stages: dict[str, StageStatus] = {
@@ -602,11 +614,14 @@ def collect(
     stages["library-prepare"] = _prepare_status(wd, cfg, stages["library-import"])
 
     stages["receptor-prepare"] = _receptor_status(wd, cfg)
-    facts = gather(wd, cfg)
+    facts = gather(wd, cfg, preview=preview)
     stages["dock"] = _dock_status(
         cfg, facts, stages["library-prepare"], stages["receptor-prepare"]
     )
-    stages["subpockets"] = _subpockets_status(wd, cfg, stages["receptor-prepare"])
+    stages["subpockets"] = _subpockets_status(cfg, stages["receptor-prepare"], facts)
+    if cfg.select.subpockets == "poses" and facts.selection is None:
+        stages["subpockets"].state = StageState.MISSING
+        stages["subpockets"].reason = "no_poses_in_scope"
     stages["select"] = _select_status(cfg, facts, wd)
     stages["report"] = _report_status(wd, cfg, stages["select"])
 
@@ -632,6 +647,43 @@ def collect(
             continue
         unmet = [r for r in s["requires"] if r not in provided]
         cmd = f"spolia {s['command']} --json"
+        if (
+            s["name"] == "library-prepare"
+            and st.detail.get("library") != cfg.library_import.name
+        ):
+            unmet = []
+        if s["name"] == "dock" and facts.plan is not None:
+            # Docking may target a different manifest from library prepare.
+            # Only unsatisfied docks need a ligand file. Otherwise we would
+            # keep recommending a no-op after docking the prepared subset.
+            missing = [
+                d
+                for d in facts.plan.docks
+                if not d.prepared
+                and (
+                    d.dock_key not in facts.dock_states
+                    or not facts.dock_states[d.dock_key].satisfied
+                )
+            ]
+            if not missing:
+                unmet = [name for name in unmet if name != "ligands_prepared"]
+            elif facts.plan.library != stages["library-prepare"].detail["library"]:
+                import shlex
+
+                library = shlex.quote(facts.plan.library)
+                next_commands.append(
+                    {
+                        "command": f"spolia library prepare --library {library} --json",
+                        "why": f"{len(missing)} ligand(s) needed for docking are missing.",
+                    }
+                )
+                continue
+        if (
+            s["name"] == "subpockets"
+            and st.reason == "no_poses_in_scope"
+            and "poses_cached" not in unmet
+        ):
+            unmet.append("poses_cached")
         if unmet == ["poses_cached"] and stages["dock"].state is StageState.READY:
             # The dock stage is done for what it was asked to do, yet there
             # are no poses to select. Why decides what to advise, so it is
@@ -651,7 +703,25 @@ def collect(
                     "hint": f"Complete the earlier stage, then: {cmd}",
                 }
             )
-        elif st.reason == "box_not_provided":
+        elif s["name"] == "select" and st.reason == "invalid_saved_selection":
+            blocked.append(
+                {
+                    "stage": "select",
+                    "reason": st.reason,
+                    "hint": "Check spolia select ls --json and restore the saved selection that matches the current key.",
+                }
+            )
+        elif s["name"] == "receptor-prepare" and st.reason == "receptor_ambiguous":
+            blocked.append(
+                {
+                    "stage": s["name"],
+                    "reason": st.reason,
+                    "hint": "Choose dock.receptor from spolia receptor ls --json.",
+                }
+            )
+        elif s["name"] == "receptor-prepare" and (
+            st.reason == "box_not_provided" or not cfg.receptor.box.is_complete
+        ):
             blocked.append(
                 {
                     "stage": s["name"],
@@ -662,6 +732,56 @@ def collect(
                         "--center-z <Z> --size-x <A> --size-y <B> --size-z <C> --json. "
                         "Do not infer the box from the PDB."
                     ),
+                }
+            )
+        elif s["name"] == "receptor-prepare" and (
+            not cfg.receptor.pdb
+            or not Path(cfg.receptor.pdb).expanduser().is_file()
+            or st.reason == "receptor_input_unreadable"
+        ):
+            blocked.append(
+                {
+                    "stage": s["name"],
+                    "reason": st.reason or "pdb_not_configured",
+                    "hint": "Ask the human for a readable receptor PDB and templates, then run spolia receptor prepare --json.",
+                }
+            )
+        elif s["name"] == "subpockets" and cfg.select.subpockets == "file":
+            blocked.append(
+                {
+                    "stage": s["name"],
+                    "reason": st.reason or "subpockets_file_missing",
+                    "hint": "Ask the human for a non-empty select.subpockets_file with finite centers and positive radii, then run spolia subpockets build --json.",
+                }
+            )
+        elif (
+            s["name"] == "report"
+            and not cfg.report.include_poses
+            and set(cfg.report.format) <= {"sdf", "pdb-complex"}
+        ):
+            blocked.append(
+                {
+                    "stage": "report",
+                    "reason": "no_enabled_report_formats",
+                    "hint": "Enable report.include_poses or run spolia report build --format json --json.",
+                }
+            )
+        elif s["name"] == "library-prepare" and st.reason == "manifest_missing":
+            blocked.append(
+                {
+                    "stage": s["name"],
+                    "reason": st.reason,
+                    "hint": f"Ask the human for the source and run spolia library import --name {st.detail['library']} --input <file.sdf> --json.",
+                }
+            )
+        elif s["name"] == "dock" and (
+            facts.plan is None or (facts.plan.docks and not facts.plan.prepared_docks)
+        ):
+            blocked.append(
+                {
+                    "stage": "dock",
+                    "reason": "library_not_prepared",
+                    "hint": "Check dock.library with spolia library ls --json and prepare that library with spolia library prepare --library <name> --json.",
                 }
             )
         elif s["name"] == "library-import" and not cfg.library_import.input:
@@ -680,16 +800,15 @@ def collect(
             next_commands.append({"command": cmd, "why": f"{s['name']} is {st.state}."})
 
     if lock.get("held") and not lock.get("stale"):
-        next_commands.insert(
-            0,
+        next_commands = [
             {
-                "command": "spolia dock status --follow --json",
+                "command": "spolia dock status --json",
                 "why": (
                     f"A spolia process is running "
                     f"(pid {lock.get('pid')}, {lock.get('command')})."
                 ),
             },
-        )
+        ]
 
     return {
         "workdir": str(wd.root),

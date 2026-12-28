@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import gzip
 import io
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,8 +74,8 @@ def _open_text(path: Path) -> io.TextIOWrapper:
         raise InputUnreadable(f"Cannot read {path}", details={"path": str(path)}) from exc
 
 
-def _open_binary(path: Path) -> BinaryIO:
-    opener: Any = gzip.open if path.name.lower().endswith(".gz") else open
+def _open_binary(path: Path, *, gzipped: bool) -> BinaryIO:
+    opener: Any = gzip.open if gzipped or path.name.lower().endswith(".gz") else open
     try:
         return opener(path, "rb")
     except OSError as exc:
@@ -108,9 +109,12 @@ def read_sdf(
     """
     from rdkit import Chem
 
-    handle = _open_binary(path) if gzipped or path.name.lower().endswith(".gz") else None
-    stream = handle if handle is not None else _open_binary(path)
+    stream = _open_binary(path, gzipped=gzipped)
     try:
+        if isinstance(stream, gzip.GzipFile):
+            # Validate the header here, before the C++ supplier can turn a
+            # decompression failure into an apparently empty library.
+            stream.peek(1)
         supplier = Chem.ForwardSDMolSupplier(stream, sanitize=True, removeHs=False)
         for index, mol in enumerate(supplier):
             if mol is None:
@@ -126,6 +130,12 @@ def read_sdf(
             if not source_id and mol.HasProp("_Name"):
                 source_id = str(mol.GetProp("_Name")).strip()
             yield Record(source_id=source_id or f"record-{index}", mol=mol)
+    except (gzip.BadGzipFile, EOFError, zlib.error) as exc:
+        raise InputFormatInvalid(
+            f"Cannot decompress the SD file {path}.",
+            details={"path": str(path), "supported": list(SUPPORTED)},
+            hint="Check the file is gzip-compressed, or use --format sdf for plain SD data.",
+        ) from exc
     finally:
         stream.close()
 

@@ -168,7 +168,7 @@ def universal_params() -> list[click.Option]:
             is_flag=True,
             default=False,
             help=(
-                "Exclude rdkit/meeko/vina versions from cache keys, so a "
+                "Exclude rdkit/meeko/gemmi/vina/optuna versions from cache keys, so a "
                 "dependency upgrade does not orphan an expensive docking "
                 "cache. Adds a permanent TOOL_VERSION_MISMATCH warning."
             ),

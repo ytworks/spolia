@@ -245,6 +245,11 @@ def run_import(
         "filtered_out_by": attrition.to_dict(),
         "deduped": deduped,
         "kept": len(kept),
+        "unique_fragments": (
+            len(manifest.work_entries(kept))
+            if cfg.dedupe_by in {"none", "smiles"}
+            else len(kept)
+        ),
     }
 
     if not kept:

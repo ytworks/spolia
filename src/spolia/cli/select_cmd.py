@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -16,59 +15,12 @@ def _resolve(ctx: Ctx) -> dict[str, Any]:
     return _resolve_receptor(ctx)
 
 
-def _subpockets_identity(ctx: Ctx) -> str | None:
-    """What the sub-pocket definition actually is, for the cache key.
-
-    With ``--subpockets file`` the definition lives in a file the caller can
-    edit in place: hashing only the mode meant editing a sphere's centre or
-    radius returned the previous selection unchanged.
-    """
-    from spolia.core.errors import InvalidArgument
-    from spolia.core.hashing import file_digest
-
-    cfg = ctx.config.select
-    if cfg.subpockets != "file":
-        return None
-    if not cfg.subpockets_file:
-        raise InvalidArgument(
-            "--subpockets file needs --subpockets-file <path>.",
-            details={"subpockets": cfg.subpockets},
-            hint=(
-                "Pass the sphere definitions with: spolia select run "
-                "--subpockets file --subpockets-file <path.json> --json"
-            ),
-        )
-    path = Path(cfg.subpockets_file)
-    if not path.is_file():
-        from spolia.core.errors import InputUnreadable
-
-        raise InputUnreadable(
-            f"The sub-pocket file {str(path)!r} does not exist.",
-            details={"subpockets_file": str(path)},
-            hint=(
-                "Ask the human for the sub-pocket sphere file, or use "
-                "--subpockets receptor to decompose the cavity instead."
-            ),
-        )
-    return file_digest(path)
-
-
-def _select_key(ctx: Ctx, receptor: dict[str, Any], shortlist_key: str) -> str:
-    from spolia.select.keys import select_key_for
-
-    return select_key_for(
-        ctx.config,
-        shortlist_key=shortlist_key,
-        subpockets_digest=_subpockets_identity(ctx),
-    )
-
-
-def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
+def run_body(ctx: Ctx) -> Envelope:
     from spolia.core import db
     from spolia.core.errors import PosesNotCached
     from spolia.docking.plan import plan_docks
     from spolia.select import pipeline
-    from spolia.select.keys import shortlist_identity
+    from spolia.select.keys import configured_spheres, select_key_for, shortlist_identity
 
     cfg = ctx.config.select
     env = ctx.envelope()
@@ -79,128 +31,119 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
     size = tuple(box.get("size") or (0.0, 0.0, 0.0))
 
     db_path = ctx.workdir.db
-    if not db_path.is_file():
-        raise PosesNotCached(
-            f"No pose database in {ctx.workdir.root}.",
-            details={"expected": str(db_path)},
-        )
-
-    # Only the docks this configuration asks for are candidates. Reading every
-    # pose stored for the receptor and box let fragments from another library,
-    # or poses docked under other parameters, be selected and reported.
-    #
-    # The shortlist key stands in for the pose set: adding fragments
-    # invalidates selection, re-running over the same poses does not.
-    con = db.reader(db_path)
-    if con is None:
-        raise PosesNotCached(
-            f"No pose database in {ctx.workdir.root}.",
-            details={"expected": str(db_path)},
-        )
-    try:
-        identity = shortlist_identity(
-            ctx.config, ctx.workdir, receptor_key=rk, box_key=bk, con=con
-        )
-    finally:
-        con.close()
-    if identity is None:
+    spheres = configured_spheres(cfg)
+    with db.read_transaction(db_path, preview=ctx.dry_run) as con:
+        if con is None:
+            raise PosesNotCached(
+                f"No pose database in {ctx.workdir.root}.",
+                details={"expected": str(db_path)},
+            )
         plan = plan_docks(ctx.config, ctx.workdir, receptor_key=rk, box_key=bk)
-        raise PosesNotCached(
-            f"No cached poses for library {plan.library!r} with these dock parameters.",
-            details={
-                "receptor_key": rk,
-                "box_key": bk,
-                "library": plan.library,
-                "planned_docks": len(plan.docks),
-                "unprepared": len(plan.unprepared),
-            },
+        identity = shortlist_identity(
+            ctx.config, ctx.workdir, receptor_key=rk, box_key=bk, con=con, plan=plan
         )
-    shortlist_key, n_poses, _n_docks, plan = identity
-    scope = plan.dock_keys
-    skey = _select_key(ctx, receptor, shortlist_key)
-    out_dir = ctx.workdir.select_dir(skey)
-    results_path = out_dir / "sets.json"
-
-    env.cache = CacheInfo(
-        stage="select",
-        key=skey,
-        hit=False,
-        inputs={"receptor_key": rk, "box_key": bk, "poses": str(n_poses)},
-    )
-
-    if results_path.is_file() and not ctx.force and not compare:
-        payload = json.loads(results_path.read_text())
-        env.status = Status.NOOP
-        env.cache.hit = True
-        env.counts = Counts(
-            total=len(payload.get("sets", [])), cached=len(payload.get("sets", []))
+        if identity is None:
+            raise PosesNotCached(
+                f"No cached poses for library {plan.library!r} with these dock parameters.",
+                details={
+                    "receptor_key": rk,
+                    "box_key": bk,
+                    "library": plan.library,
+                    "planned_docks": len(plan.docks),
+                    "unprepared": len(plan.unprepared),
+                },
+            )
+        n_poses = identity.n_poses
+        skey = select_key_for(
+            ctx.config,
+            shortlist_key=identity.key,
+            subpockets_digest=spheres.digest if spheres else None,
         )
-        env.result = _result_payload(payload, cached=True)
-        env.add_artifact("sets", str(results_path))
-        _replay_warnings(env, payload.get("warnings", []))
-        _suggest_report(env, skey)
-        return env
+        out_dir = ctx.workdir.select_dir(skey)
+        results_path = out_dir / "sets.json"
 
-    if ctx.dry_run:
-        env.result = {
-            "dry_run": True,
-            "plan": [
-                {
-                    "stage": "select",
-                    "action": "run",
-                    "poses_available": n_poses,
-                    "set_size": cfg.set_size,
-                    "sampler_requested": cfg.sampler,
-                    "note": (
-                        "The encoded space size is only known after the "
-                        "shortlist is built, so the sampler 'auto' resolves to "
-                        "is reported by the real run."
-                    ),
-                }
-            ],
-            "writes_planned": [str(results_path)],
-        }
-        return env
+        env.cache = CacheInfo(
+            stage="select",
+            key=skey,
+            hit=False,
+            inputs={"receptor_key": rk, "box_key": bk, "poses": str(n_poses)},
+        )
+
+        saved = None if ctx.force else ctx.workdir.read_selection(skey, allow_legacy=True)
+        if saved is not None:
+            env.status = Status.NOOP
+            env.cache.hit = True
+            env.counts = Counts(total=len(saved["sets"]), cached=len(saved["sets"]))
+            env.result = _result_payload(saved, cached=True, select_key=skey)
+            env.add_artifact("sets", str(results_path))
+            _replay_warnings(env, saved.get("warnings", []))
+            _suggest_report(env, skey)
+            return env
+
+        if ctx.dry_run:
+            env.result = {
+                "dry_run": True,
+                "plan": [
+                    {
+                        "stage": "select",
+                        "action": "run",
+                        "poses_available": n_poses,
+                        "set_size": cfg.set_size,
+                        "sampler_requested": cfg.sampler,
+                        "note": (
+                            "The encoded space size is only known after the "
+                            "shortlist is built, so the sampler 'auto' resolves to "
+                            "is reported by the real run."
+                        ),
+                    }
+                ],
+                "writes_planned": [str(results_path)],
+            }
+            return env
+
+        poses = pipeline.load_poses(
+            con, receptor_key=rk, box_key=bk, dock_keys=plan.dock_keys
+        )
 
     ctx.workdir.ensure()
     ctx.log(
         f"selecting {cfg.set_size}-fragment sets from {n_poses} cached pose(s)",
         level=0,
     )
-    con = db.reader(db_path)
-    if con is None:
-        raise PosesNotCached(
-            f"No pose database in {ctx.workdir.root}.",
-            details={"expected": str(db_path)},
-        )
-    try:
-        outcome = pipeline.run(
-            ctx.config,
-            con=con,
-            receptor_key=rk,
-            box_key=bk,
-            receptor_pdbqt=Path(receptor["pdbqt"]),
-            center=center,  # type: ignore[arg-type]
-            size=size,  # type: ignore[arg-type]
-            compare=compare,
-            bruteforce_budget=cfg.bruteforce_budget,
-            dock_keys=scope,
-            # No deadline, no per-trial callback at all.
-            check=(
-                (lambda trials: ctx.check_deadline(done=trials, total=0))
-                if ctx.deadline is not None
-                else None
-            ),
-        )
-    finally:
-        con.close()
+    outcome = pipeline.run(
+        ctx.config,
+        poses=poses,
+        spheres=spheres,
+        receptor_key=rk,
+        box_key=bk,
+        receptor_pdbqt=Path(receptor["pdbqt"]),
+        center=center,  # type: ignore[arg-type]
+        size=size,  # type: ignore[arg-type]
+        compare=cfg.compare,
+        bruteforce_budget=cfg.bruteforce_budget,
+        # No deadline, no per-trial callback at all.
+        check=(
+            (lambda trials: ctx.check_deadline(done=trials, total=0))
+            if ctx.deadline is not None
+            else None
+        ),
+    )
 
-    pipeline.write_results(results_path, outcome, top_k=cfg.top_k, library=plan.library)
+    # Publish sets.json last. It is the completion marker read by status.
     outcome.subpockets.write(out_dir / "subpockets.json")
-    payload = json.loads(results_path.read_text())
+    payload = pipeline.write_results(
+        results_path,
+        outcome,
+        select_key=skey,
+        top_k=cfg.top_k,
+        library=plan.library,
+        receptor_key=rk,
+        box_key=bk,
+        dock_generations=identity.generations,
+    )
 
     env.counts = Counts(total=len(outcome.search.top), done=len(outcome.search.top))
-    env.result = _result_payload(payload, cached=False)
+    env.result = _result_payload(payload, cached=False, select_key=skey)
     env.add_artifact("sets", str(results_path))
     env.add_artifact("subpockets", str(out_dir / "subpockets.json"))
     ctx.log(
@@ -214,12 +157,20 @@ def run_body(ctx: Ctx, *, compare: bool) -> Envelope:
     return env
 
 
-def _result_payload(payload: dict[str, Any], *, cached: bool) -> dict[str, Any]:
+def _result_payload(
+    payload: dict[str, Any], *, cached: bool, select_key: str
+) -> dict[str, Any]:
+    from spolia.core.hashing import short
+
     search = payload.get("search", {})
     sets = payload.get("sets", [])
     best = sets[0] if sets else None
     return {
         "cached": cached,
+        # Only the directory name can be verified for an older selection.
+        "select_key": payload.get("select_key", short(select_key)),
+        "score_fn": payload.get("score_fn"),
+        "quality_method": payload.get("quality_method"),
         "search": search,
         "space": payload.get("space", {}),
         "subpockets": {
@@ -280,30 +231,29 @@ def _suggest_report(env: Envelope, select_key: str | None = None) -> None:
 
 
 def ls_body(ctx: Ctx, *, limit: int) -> Envelope:
+    from spolia.core.errors import StageNotReady
+
     env = ctx.envelope()
-    root = ctx.workdir.root / "results" / "select"
     runs: list[dict[str, Any]] = []
-    if root.is_dir():
-        for d in sorted(root.iterdir()):
-            path = d / "sets.json"
-            if not path.is_file():
-                continue
-            try:
-                payload = json.loads(path.read_text())
-            except (OSError, json.JSONDecodeError):
-                continue
-            sets = payload.get("sets", [])
-            runs.append(
-                {
-                    "select_key": d.name,
-                    "sampler": payload.get("search", {}).get("sampler"),
-                    "optimality": payload.get("search", {}).get("optimality"),
-                    "space_size": payload.get("search", {}).get("space_size"),
-                    "sets": len(sets),
-                    "best_score": sets[0]["score"] if sets else None,
-                    "path": str(path),
-                }
-            )
+    for path in ctx.workdir.selection_files("sets.json"):
+        try:
+            payload = ctx.workdir.read_selection(path.parent.name)
+        except StageNotReady:
+            continue
+        if payload is None:
+            continue
+        sets = payload["sets"]
+        runs.append(
+            {
+                "select_key": path.parent.name,
+                "sampler": payload.get("search", {}).get("sampler"),
+                "optimality": payload.get("search", {}).get("optimality"),
+                "space_size": payload.get("search", {}).get("space_size"),
+                "sets": len(sets),
+                "best_score": sets[0].get("score") if sets else None,
+                "path": str(path),
+            }
+        )
     env.result = {"selections": runs[:limit]}
     if not runs:
         env.warn(
@@ -315,17 +265,8 @@ def ls_body(ctx: Ctx, *, limit: int) -> Envelope:
 
 
 def show_body(ctx: Ctx, *, rank: int, select_key: str | None) -> Envelope:
-    from spolia.core.errors import StageNotReady
-
     env = ctx.envelope()
-    path = _latest_sets(ctx, select_key)
-    if path is None:
-        raise StageNotReady(
-            "No selection results found in this workdir.",
-            details={"required_command": "spolia select run --json"},
-            hint="Run: spolia select run --set-size 3 --json",
-        )
-    payload = json.loads(path.read_text())
+    path, payload, _ = resolve_sets(ctx, env, select_key)
     sets = payload.get("sets", [])
     if not 1 <= rank <= len(sets):
         from spolia.core.errors import InvalidArgument
@@ -343,20 +284,84 @@ def show_body(ctx: Ctx, *, rank: int, select_key: str | None) -> Envelope:
     return env
 
 
-def _latest_sets(ctx: Ctx, select_key: str | None) -> Path | None:
-    root = ctx.workdir.root / "results" / "select"
-    if not root.is_dir():
-        return None
-    if select_key:
-        # Accept either the full cache key or the shortened directory name:
-        # ``run`` hands over the key the select stage reported, while a human
-        # passing --select-key reads the directory name off disk. ``short`` is
-        # idempotent on an already-short name.
-        candidate = ctx.workdir.select_dir(select_key) / "sets.json"
-        return candidate if candidate.is_file() else None
-    found = sorted(
-        (p for p in root.glob("*/sets.json")),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
+def _current_select_key(ctx: Ctx) -> str | None:
+    """The current selection key, or None if its inputs are unavailable."""
+    from spolia.core import db
+    from spolia.core.errors import SpoliaError
+    from spolia.select.keys import (
+        select_key_for,
+        shortlist_identity,
+        subpockets_file_digest,
     )
-    return found[0] if found else None
+
+    try:
+        receptor = _resolve(ctx)
+        with db.read_transaction(ctx.workdir.db, preview=ctx.dry_run) as con:
+            if con is None:
+                return None
+            identity = shortlist_identity(
+                ctx.config,
+                ctx.workdir,
+                receptor_key=str(receptor["receptor_key"]),
+                box_key=str(receptor["box_key"]),
+                con=con,
+            )
+        if identity is None:
+            return None
+        return select_key_for(
+            ctx.config,
+            shortlist_key=identity.key,
+            subpockets_digest=subpockets_file_digest(ctx.config.select),
+        )
+    except (SpoliaError, OSError):
+        return None
+
+
+def resolve_sets(
+    ctx: Ctx,
+    env: Envelope,
+    select_key: str | None,
+    *,
+    fallback_code: str = "SELECTION_NOT_CURRENT",
+) -> tuple[Path, dict[str, Any], str | None]:
+    """Return the path, validated contents and, if computed, the current key.
+
+    An explicit key is binding. Without one, prefer this configuration even
+    after a cache hit that left a different selection newest on disk. Retain
+    access to selections made with one-off CLI flags via a warned fallback.
+    """
+    from spolia.core.errors import StageNotReady
+
+    wd = ctx.workdir
+    if select_key is not None:
+        payload = wd.read_selection(select_key)
+        if payload is None:
+            raise StageNotReady(
+                f"No saved selection matches {select_key!r}.",
+                details={"select_key": select_key},
+                hint="Use spolia select ls --json to find a saved selection key.",
+            )
+        return wd.select_dir(select_key) / "sets.json", payload, None
+
+    current_key = _current_select_key(ctx)
+    if current_key is not None:
+        payload = wd.read_selection(current_key, allow_legacy=True)
+        if payload is not None:
+            return wd.select_dir(current_key) / "sets.json", payload, current_key
+
+    for path in wd.selection_files("sets.json"):
+        payload = wd.read_selection(path.parent.name)
+        if payload is None:
+            continue
+        env.warn(
+            fallback_code,
+            "The current selection could not be identified or has not been run. "
+            f"Using the most recently saved selection {path.parent.name}.",
+            "Run spolia select run --json for the current configuration or pass --select-key explicitly.",
+        )
+        return path, payload, current_key
+    raise StageNotReady(
+        "No selection results found in this workdir.",
+        details={"required_command": "spolia select run --json"},
+        hint="Run spolia select run --json.",
+    )

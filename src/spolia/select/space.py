@@ -32,8 +32,7 @@ from spolia.select.shortlist import group_by_subpocket
 #:
 #: Sized so that the common shape -- m=5 sub-pockets, k=3, --per-subpocket 16,
 #: plus a bucket of unassigned poses -- still fits, because a proof that leaves
-#: out 11% of the shortlist is not a proof. At roughly 0.8 ms a trial that is a
-#: minute or two of search, against hours of docking upstream.
+#: out 11% of the shortlist is not a proof.
 DEFAULT_BRUTEFORCE_BUDGET = 150_000
 
 
@@ -246,11 +245,10 @@ def build_space(
 ) -> Space:
     """Encode the shortlist into a search space.
 
-    When ``exclusive`` and there are at least ``set_size`` labelled
-    sub-pockets, the label axis is enumerated outside Optuna: at m=5, k=3 that
-    is 10 assignments, and the sampler only has to find ranks. The resulting
-    size is then bounded by ``C(m, k) * per_subpocket ** k``, which is the
-    bound ``choose_sampler`` relies on when it decides a proof is affordable.
+    With exclusivity and enough occupied regions, each assignment fixes a
+    subset of unassigned poses and one distinct label for each remaining slot.
+    The sampler picks a rank within each of those labels. The size used by
+    ``choose_sampler`` includes all possible counts of unassigned poses.
     """
     groups = group_by_subpocket(poses)
     labelled = sorted(label for label in groups if label >= 0)
@@ -309,7 +307,7 @@ def decode(space: Space, params: dict[str, int]) -> tuple[int, ...]:
         out: list[int] = list(assignment.fixed)
         for slot, bucket in enumerate(assignment.buckets):
             rank = params.get(f"r_{slot}", 0) % len(bucket)
-            pick = bucket[rank]
+            pick: int | None = bucket[rank]
             if pick in out:
                 pick = _next_unused(bucket, rank, out)
             if pick is not None:
@@ -318,11 +316,12 @@ def decode(space: Space, params: dict[str, int]) -> tuple[int, ...]:
 
     chosen: list[int] = []
     for slot in range(space.set_size):
-        value = params.get(f"i_{slot}", 0)
+        index = params.get(f"i_{slot}", 0)
+        value = space.pool[index]
         if value not in chosen:
             chosen.append(value)
         else:
-            nxt = _next_unused(space.pool, space.pool.index(value), chosen)
+            nxt = _next_unused(space.pool, index, chosen)
             if nxt is not None:
                 chosen.append(nxt)
     return tuple(chosen)
@@ -346,7 +345,9 @@ def enumerate_points(space: Space) -> Any:
                 params.update({f"r_{slot}": r for slot, r in enumerate(ranks)})
                 yield params
         return
-    for combo in itertools.combinations(space.pool, space.set_size):
+    # The optimizer stores pool positions, including for non-contiguous
+    # shortlists. Only decode() translates these to actual pose indices.
+    for combo in itertools.combinations(range(len(space.pool)), space.set_size):
         yield {f"i_{slot}": v for slot, v in enumerate(combo)}
 
 
@@ -355,7 +356,6 @@ def choose_sampler(
     *,
     requested: str,
     budget: int = DEFAULT_BRUTEFORCE_BUDGET,
-    multi_objective: bool = False,
 ) -> tuple[str, str]:
     """Resolve ``--sampler auto`` into a concrete sampler, with the reason.
 
@@ -365,8 +365,6 @@ def choose_sampler(
     """
     if requested != "auto":
         return requested, "requested explicitly"
-    if multi_objective:
-        return "nsga2", "multi-objective requires a Pareto sampler"
     size = space.size
     if size == 0:
         return "bruteforce", "the space is empty"
@@ -388,7 +386,5 @@ def choose_sampler(
 def trials_for(space: Space, *, sampler: str, requested_trials: int) -> int:
     """Trial budget. Exhaustive search needs exactly the space size."""
     if sampler == "bruteforce":
-        # A little headroom: BruteForceSampler terminates on its own once the
-        # space is covered, so an overshoot costs nothing.
-        return max(1, min(space.size + space.set_size, space.size * 2 + 16))
+        return space.size
     return requested_trials

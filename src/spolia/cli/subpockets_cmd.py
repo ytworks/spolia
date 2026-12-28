@@ -3,12 +3,18 @@
 Selection builds sub-pockets implicitly, but having it as a stage of its own
 matters: the decomposition is the part of the objective most worth inspecting
 before trusting a coverage score, and the two routes disagree sharply on real
-data (five regions from the cavity, one from clustering pose hot spots).
+data (multiple regions from the cavity, one from clustering pose hot spots).
 """
 
 from __future__ import annotations
 
+import shlex
+from contextlib import nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from spolia.subpockets import Subpockets
 
 from spolia.cli.common import Ctx
 from spolia.core.envelope import CacheInfo, Counts, Envelope, Status
@@ -17,9 +23,11 @@ from spolia.core.envelope import CacheInfo, Counts, Envelope, Status
 def body(ctx: Ctx) -> Envelope:
     from spolia.cli.dock_cmd import _resolve_receptor
     from spolia.core import db
+    from spolia.core.errors import PosesNotCached
     from spolia.core.hashing import digest
     from spolia.select import pipeline
-    from spolia.subpockets import Subpockets
+    from spolia.select.keys import configured_spheres, shortlist_identity
+    from spolia.subpockets import Subpockets, cache_version
 
     cfg = ctx.config.select
     env = ctx.envelope()
@@ -29,53 +37,70 @@ def body(ctx: Ctx) -> Envelope:
     center = tuple(box.get("center") or (0.0, 0.0, 0.0))
     size = tuple(box.get("size") or (0.0, 0.0, 0.0))
 
-    key = digest(
-        "subpockets.v1",
-        rk,
-        bk,
-        cfg.subpockets,
-        cfg.voxel_spacing,
-        cfg.subpockets_file or "",
+    spheres = configured_spheres(cfg)
+    read = (
+        db.read_transaction(ctx.workdir.db, preview=ctx.dry_run)
+        if cfg.subpockets == "poses"
+        else nullcontext(None)
     )
-    out_dir = ctx.workdir.root / "results" / "subpockets"
-    target = out_dir / f"{key.split(':')[-1][:16]}.json"
-    env.cache = CacheInfo(
-        stage="subpockets",
-        key=key,
-        hit=False,
-        inputs={"receptor_key": rk, "box_key": bk, "route": cfg.subpockets},
-    )
+    with read as con:
+        identity = None
+        if cfg.subpockets == "poses":
+            if con is not None:
+                identity = shortlist_identity(
+                    ctx.config, ctx.workdir, receptor_key=rk, box_key=bk, con=con
+                )
+            if identity is None:
+                raise PosesNotCached("No cached poses in the configured docking scope.")
+        route_inputs = (
+            (cfg.min_blocked_rays, cfg.max_pockets)
+            if cfg.subpockets == "receptor"
+            else (spheres.digest if spheres else None, identity.key if identity else None)
+        )
+        key = digest(
+            cache_version(cfg.subpockets),
+            rk,
+            bk,
+            cfg.subpockets,
+            cfg.voxel_spacing,
+            *route_inputs,
+        )
+        target = ctx.workdir.subpockets_file(key)
+        env.cache = CacheInfo(
+            stage="subpockets",
+            key=key,
+            hit=False,
+            inputs={"receptor_key": rk, "box_key": bk, "route": cfg.subpockets},
+        )
 
-    if target.is_file() and not ctx.force:
-        found = Subpockets.read(target)
-        env.status = Status.NOOP
-        env.cache.hit = True
-        env.result = _payload(found, target, cached=True)
-        env.add_artifact("subpockets", str(target))
-        _suggest(env, found)
-        return env
+        if not ctx.force and (found := Subpockets.read(target)) is not None:
+            env.status = Status.NOOP
+            env.cache.hit = True
+            env.result = _payload(found, target, cached=True)
+            env.add_artifact("subpockets", str(target))
+            _advise(ctx, env, found)
+            return env
 
-    if ctx.dry_run:
-        env.result = {
-            "dry_run": True,
-            "route": cfg.subpockets,
-            "writes_planned": [str(target)],
-        }
-        return env
+        if ctx.dry_run:
+            env.result = {
+                "dry_run": True,
+                "route": cfg.subpockets,
+                "writes_planned": [str(target)],
+            }
+            return env
 
-    poses = []
-    con = db.reader(ctx.workdir.db) if cfg.subpockets == "poses" else None
-    if con is not None:
-        try:
-            poses = pipeline.load_poses(con, receptor_key=rk, box_key=bk)
-        finally:
-            con.close()
+        poses = []
+        if identity is not None:
+            poses = pipeline.load_poses(
+                con, receptor_key=rk, box_key=bk, dock_keys=identity.plan.dock_keys
+            )
 
     ctx.workdir.ensure()
     ctx.log(f"decomposing the pocket via the {cfg.subpockets} route", level=0)
     found = pipeline.build_subpockets(
         cfg,
         poses=poses,
+        spheres=spheres,
         receptor_pdbqt=Path(receptor["pdbqt"]),
         center=center,  # type: ignore[arg-type]
         size=size,  # type: ignore[arg-type]
@@ -85,14 +110,19 @@ def body(ctx: Ctx) -> Envelope:
     env.counts = Counts(total=found.count, done=found.count)
     env.result = _payload(found, target, cached=False)
     env.add_artifact("subpockets", str(target), bytes=target.stat().st_size)
+    _advise(ctx, env, found)
+    return env
+
+
+def _advise(ctx: Ctx, env: Envelope, found: Subpockets) -> None:
     if found.count == 0:
         env.warn(
             "NO_SUBPOCKETS_FOUND",
             "The decomposition found no sub-pocket at all.",
             (
-                "Check the box actually encloses a cavity. With --subpockets "
-                "receptor, a box of mostly protein or mostly solvent yields "
-                "nothing; --subpockets file lets you supply regions directly."
+                "Verify that the box encloses the intended cavity. For a shallow "
+                "receptor pocket, consider lowering --min-blocked-rays. "
+                "Use --subpockets file to supply regions directly."
             ),
         )
     elif found.count == 1:
@@ -101,21 +131,15 @@ def body(ctx: Ctx) -> Envelope:
             "Only one sub-pocket was found, so the coverage term cannot "
             "distinguish between sets.",
             (
-                "Prefer --subpockets receptor over --subpockets poses: on real "
-                "data the cavity route resolves several regions where "
-                "clustering pose hot spots resolves one."
+                "Inspect the region and its extent. For the receptor route, "
+                "check whether --max-pockets limits the number of regions."
             ),
         )
-    _suggest(env, found)
-    return env
+    if found.count:
+        _suggest(ctx, env, found)
 
 
-def _payload(found: object, target: Path, *, cached: bool) -> dict[str, object]:
-    from spolia.subpockets import Subpockets
-
-    assert isinstance(found, Subpockets) or found is None
-    if found is None:
-        return {"cached": cached, "path": str(target), "subpockets": None}
+def _payload(found: Subpockets, target: Path, *, cached: bool) -> dict[str, object]:
     return {
         "cached": cached,
         "path": str(target),
@@ -128,6 +152,11 @@ def _payload(found: object, target: Path, *, cached: bool) -> dict[str, object]:
                 "index": index,
                 "centre": [round(float(c), 3) for c in centre],
                 "extent": round(float(radius), 3),
+                **(
+                    {"voxels": len(found.voxel_indices[index])}
+                    if found.method == "receptor"
+                    else {}
+                ),
             }
             for index, (centre, radius) in enumerate(
                 zip(found.centres, found.radii, strict=False)
@@ -135,21 +164,46 @@ def _payload(found: object, target: Path, *, cached: bool) -> dict[str, object]:
         ],
         "digest": found.digest,
         "note": (
-            "Sub-pocket extents vary, so a pose is assigned to a region it "
-            "falls inside rather than within one global radius. The 'poses' "
-            "route is circular -- it defines hot spots with the same scoring "
-            "function the objective optimizes -- which is why 'receptor' is "
-            "the default."
+            "The receptor route assigns a centroid by cavity voxel. Outside "
+            "the cavity it uses the nearest centre within 3 Å. File spheres "
+            "use their specified radii. The 'poses' route is circular because "
+            "the same scores define the hot spots and rank the sets."
         ),
     }
 
 
-def _suggest(env: Envelope, found: object) -> None:
-    from spolia.subpockets import Subpockets
-
-    count = found.count if isinstance(found, Subpockets) else 0
+def _suggest(ctx: Ctx, env: Envelope, found: Subpockets) -> None:
+    # Region count does not tell us how many fragments can fit together.
+    # Read the current request even on a hit: the cache keys sphere files by
+    # content, and the path saved with an earlier build may no longer exist.
+    cfg = ctx.config.select
+    command = [
+        "spolia",
+        "select",
+        "run",
+        "--set-size",
+        str(cfg.set_size),
+        "--subpockets",
+        cfg.subpockets,
+        "--voxel-spacing",
+        str(cfg.voxel_spacing),
+        "--min-blocked-rays",
+        str(cfg.min_blocked_rays),
+    ]
+    if cfg.subpockets == "receptor":
+        command.extend(["--max-pockets", str(cfg.max_pockets)])
+    elif cfg.subpockets == "file" and cfg.subpockets_file:
+        path = Path(cfg.subpockets_file).expanduser().absolute()
+        command.extend(["--subpockets-file", str(path)])
+    command.extend(["--workdir", str(ctx.workdir.root)])
+    if ctx.config_path is not None:
+        command.extend(["--config", str(ctx.config_path.absolute())])
+    if ctx.provenance.get("project.seed", "").startswith("flag:"):
+        command.extend(["--seed", str(ctx.config.project.seed)])
+    if ctx.config.project.ignore_tool_versions:
+        command.append("--ignore-tool-versions")
+    command.append("--json")
     env.suggest(
-        f"spolia select run --set-size {min(max(2, count), 5)} --json",
-        f"{count} sub-pocket(s) were resolved; a set size at or below that can "
-        f"occupy distinct regions.",
+        shlex.join(command),
+        f"{found.count} sub-pocket(s) were resolved. Select sets from the available poses.",
     )

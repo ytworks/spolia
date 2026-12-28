@@ -21,7 +21,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import click
 import typer
@@ -298,7 +298,7 @@ def emit(ctx: Ctx, env: Envelope) -> None:
         # know the reproducibility guarantee has been weakened.
         env.warn(
             "TOOL_VERSION_MISMATCH",
-            "Cache keys exclude the rdkit/meeko/vina versions, so results may "
+            "Cache keys exclude the rdkit/meeko/gemmi/vina/optuna versions, so results may "
             "mix work produced by different dependency versions.",
             (
                 "This is the documented trade-off of --ignore-tool-versions: "
@@ -391,7 +391,7 @@ def run_command(
         _write_and_exit(ctx, env)
 
 
-def _emit_error(ctx: Ctx | None, command: str, exc: SpoliaError) -> None:
+def _emit_error(ctx: Ctx | None, command: str, exc: SpoliaError) -> NoReturn:
     env = error_envelope(
         command,
         code=exc.code,
@@ -410,7 +410,7 @@ def _emit_error(ctx: Ctx | None, command: str, exc: SpoliaError) -> None:
     _write_and_exit(ctx, env)
 
 
-def _write_and_exit(ctx: Ctx | None, env: Envelope) -> None:
+def _write_and_exit(ctx: Ctx | None, env: Envelope) -> NoReturn:
     if ctx is not None:
         emit(ctx, env)
     # Failed before the context existed: default to JSON, which is the safe

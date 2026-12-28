@@ -6,7 +6,7 @@ makes the recorded-pose test fixture trivial), avoids inode and rsync pain, and
 lets ``dock status`` work from any process sharing the volume.
 
 Concurrency rule: **writes go through the parent process only.** Workers return
-results over the pool queue and a single writer commits them. Many processes
+results over private pipes and a single writer commits them. Many processes
 writing one SQLite file is how a cache gets corrupted.
 
 ``docks.dock_key`` being the primary key is the whole resumability story: a
@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS poses (
     radius_max  REAL NOT NULL,
     in_pocket   REAL,
     coords      BLOB NOT NULL,
+    coord_codec TEXT NOT NULL DEFAULT 'raw',
     atom_types  TEXT NOT NULL,
     PRIMARY KEY (dock_key, mode_index)
 ) WITHOUT ROWID;
@@ -136,12 +137,13 @@ def connect(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
     con = sqlite3.connect(path, timeout=30.0, isolation_level=None)
     con.row_factory = sqlite3.Row
     try:
+        # Refuse newer stores before applying this version's schema or pragmas.
+        _check_schema_version(con)
         # WAL lets a reader (dock status) proceed while the writer commits.
         con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA synchronous=NORMAL")
         con.execute("PRAGMA foreign_keys=ON")
         con.executescript(_SCHEMA)
-        _check_schema_version(con)
         _migrate(con)
     except sqlite3.DatabaseError as exc:
         con.close()
@@ -154,20 +156,34 @@ def connect(path: Path, *, read_only: bool = False) -> sqlite3.Connection:
             f"{path} is not a readable SQLite database: {exc}",
             details={"path": str(path), "sqlite_error": str(exc)},
         ) from exc
+    except BaseException:
+        con.close()
+        raise
     return con
 
 
-def _read_only_uri(path: Path) -> str:
+def _read_only_uri(path: Path, *, snapshot: bool = False) -> str:
     """A ``file:`` URI for ``path``, with reserved characters encoded.
 
     Pasting the path after ``file:`` let ``#`` and ``?`` in a workdir name be
     read as URI delimiters: SQLite then opened a *different*, empty database
     -- outside the workdir -- and every query failed with "no such table".
     """
-    return f"{path.resolve().as_uri()}?mode=ro"
+    path = path.resolve()
+    uri = f"{path.as_uri()}?mode=ro"
+    # Opening a checkpointed WAL store in mode=ro creates empty -wal/-shm
+    # files. A short preview of a quiescent store can read the main file
+    # directly. Ordinary readers and live or uncheckpointed databases need
+    # SQLite's normal locking, change detection and journal handling.
+    if snapshot and not any(
+        path.with_name(path.name + suffix).exists()
+        for suffix in ("-wal", "-shm", "-journal")
+    ):
+        uri += "&immutable=1"
+    return uri
 
 
-def is_initialized(path: Path) -> bool:
+def is_initialized(path: Path, *, snapshot: bool = False) -> bool:
     """Whether ``path`` is a database with this project's tables in it.
 
     A file's existence is not the question. A zero-byte ``spolia.sqlite`` is
@@ -178,7 +194,9 @@ def is_initialized(path: Path) -> bool:
     if not path.is_file() or path.stat().st_size == 0:
         return False
     try:
-        con = sqlite3.connect(_read_only_uri(path), uri=True, timeout=30.0)
+        con = sqlite3.connect(
+            _read_only_uri(path, snapshot=snapshot), uri=True, timeout=30.0
+        )
     except sqlite3.Error:
         return False
     try:
@@ -193,24 +211,46 @@ def is_initialized(path: Path) -> bool:
         con.close()
 
 
-def reader(path: Path) -> sqlite3.Connection | None:
+def reader(path: Path, *, snapshot: bool = False) -> sqlite3.Connection | None:
     """A read-only connection, or None when there is no usable database yet.
 
     One door into the store: it encodes the path, treats an uninitialized file
     as absent, and applies the *same* schema-version check the writable path
     applies -- so a preview cannot report success on a database the real run
-    would refuse.
+    would refuse. A short dry-run preview can request a snapshot to keep
+    related queries consistent and avoid creating WAL sidecars on idle stores.
     """
-    if not is_initialized(path):
+    if not is_initialized(path, snapshot=snapshot):
         return None
-    con = sqlite3.connect(_read_only_uri(path), uri=True, timeout=30.0)
+    con = sqlite3.connect(_read_only_uri(path, snapshot=snapshot), uri=True, timeout=30.0)
     con.row_factory = sqlite3.Row
     try:
+        if snapshot:
+            con.execute("BEGIN")
         _check_schema_version(con)
     except BaseException:
         con.close()
         raise
     return con
+
+
+@contextmanager
+def read_transaction(
+    path: Path, *, preview: bool = False
+) -> Iterator[sqlite3.Connection | None]:
+    """Read related queries from one snapshot, releasing it before computation.
+
+    A regular reader must participate in WAL locking even when the database
+    was idle at open time. Only a dry run can use the immutable preview path.
+    """
+    con = reader(path, snapshot=preview)
+    try:
+        if con is not None and not con.in_transaction:
+            con.execute("BEGIN")
+        yield con
+    finally:
+        if con is not None:
+            con.close()
 
 
 def _check_schema_version(con: sqlite3.Connection) -> int | None:
@@ -228,7 +268,16 @@ def _check_schema_version(con: sqlite3.Connection) -> int | None:
         return None
     if found is None:
         return None
-    version = int(found["value"])
+    try:
+        version = int(found["value"])
+    except (TypeError, ValueError) as exc:
+        from spolia.core.errors import WorkdirDatabaseCorrupt
+
+        raise WorkdirDatabaseCorrupt(
+            "The pose database contains an invalid schema version.",
+            details={"version": found["value"]},
+            hint="Restore the pose database from an intact copy and run spolia status --json.",
+        ) from exc
     if version > SCHEMA_VERSION:
         from spolia.core.errors import WorkdirVersionMismatch
 
@@ -242,13 +291,55 @@ def _check_schema_version(con: sqlite3.Connection) -> int | None:
 
 
 def _migrate(con: sqlite3.Connection) -> None:
-    """Record the schema version on a database that has none yet."""
-    found = con.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-    if found is None:
+    """Upgrade on write. Existing float32 blobs never need to be rewritten."""
+    if _check_schema_version(con) == SCHEMA_VERSION:
+        return
+    with ligand_commit(con):
+        columns = {r["name"] for r in con.execute("PRAGMA table_info(poses)")}
+        if "coord_codec" not in columns:
+            con.execute(
+                "ALTER TABLE poses ADD COLUMN coord_codec TEXT NOT NULL DEFAULT 'raw'"
+            )
         con.execute(
-            "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
+            "INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version', ?)",
             (str(SCHEMA_VERSION),),
         )
+
+
+def coordinate_bytes(row: Any) -> bytes:
+    """Decode a pose in v1 or v2. The codec belongs to the row, not the config."""
+    from spolia.core.errors import WorkdirDatabaseCorrupt
+
+    # sqlite3.Row membership tests values. A v1 row has no codec column.
+    try:
+        codec = row["coord_codec"]
+    except (IndexError, KeyError):
+        codec = "raw"
+    expected = int(row["n_atoms"]) * 12
+    data = row["coords"]
+    if not isinstance(data, bytes):
+        data = None
+    elif codec == "zstd":
+        import zstandard
+
+        try:
+            if zstandard.frame_content_size(data) == expected:
+                data = zstandard.ZstdDecompressor().decompress(
+                    data, max_output_size=expected, allow_extra_data=False
+                )
+            else:
+                data = None
+        except zstandard.ZstdError:
+            data = None
+    elif codec != "raw":
+        data = None
+    if data is None or len(data) != expected:
+        raise WorkdirDatabaseCorrupt(
+            "A stored pose has an invalid coordinate payload.",
+            details={"codec": codec, "expected_bytes": expected},
+            hint="Check the pose database and restore an intact copy, then run spolia status --json.",
+        )
+    return data
 
 
 @contextmanager
@@ -381,13 +472,22 @@ def upsert_dock(con: sqlite3.Connection, row: DockRow) -> None:
 
 
 def insert_poses(
-    con: sqlite3.Connection, dock_key: str, poses: Sequence[dict[str, Any]]
+    con: sqlite3.Connection,
+    dock_key: str,
+    poses: Sequence[dict[str, Any]],
+    *,
+    compress_poses: bool = False,
 ) -> None:
+    encoder = None
+    if compress_poses:
+        import zstandard
+
+        encoder = zstandard.ZstdCompressor(write_checksum=True)
     con.executemany(
         "INSERT OR REPLACE INTO poses"
         "(dock_key, mode_index, inter, total, intra, torsions, vinardo, n_atoms,"
         " heavy_atoms, centroid_x, centroid_y, centroid_z, radius_max, in_pocket,"
-        " coords, atom_types) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " coords, atom_types, coord_codec) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (
                 dock_key,
@@ -404,8 +504,9 @@ def insert_poses(
                 p["centroid"][2],
                 p["radius_max"],
                 p.get("in_pocket"),
-                p["coords"],
+                encoder.compress(p["coords"]) if encoder else p["coords"],
                 p["atom_types"],
+                "zstd" if encoder else "raw",
             )
             for p in poses
         ],
@@ -528,6 +629,24 @@ def _scope(
     return f" AND {column} IN ({','.join('?' * len(keys))})"
 
 
+def _dock_filter(
+    con: sqlite3.Connection,
+    receptor_key: str,
+    box_key: str,
+    status: str | None,
+    dock_keys: Collection[str] | None,
+) -> tuple[str, list[Any]]:
+    """Apply the same scope and outcome to the page and its total."""
+    sql = " WHERE receptor_key=? AND box_key=?"
+    args: list[Any] = [receptor_key, box_key]
+    if status == "failed":
+        sql += " AND status != 'ok'"
+    elif status is not None:
+        sql += " AND status=?"
+        args.append(status)
+    return sql + _scope(dock_keys, args, con=con), args
+
+
 def count_docks(
     con: sqlite3.Connection,
     *,
@@ -536,13 +655,8 @@ def count_docks(
     status: str | None = None,
     dock_keys: Collection[str] | None = None,
 ) -> int:
-    sql = "SELECT COUNT(*) AS n FROM docks WHERE receptor_key=? AND box_key=?"
-    args: list[Any] = [receptor_key, box_key]
-    if status:
-        sql += " AND status=?"
-        args.append(status)
-    sql += _scope(dock_keys, args, con=con)
-    return int(con.execute(sql, args).fetchone()["n"])
+    where, args = _dock_filter(con, receptor_key, box_key, status, dock_keys)
+    return int(con.execute("SELECT COUNT(*) FROM docks" + where, args).fetchone()[0])
 
 
 def count_poses(
@@ -565,13 +679,45 @@ def count_poses(
     return int(con.execute(sql, args).fetchone()["n"])
 
 
+def stored_modes(
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    dock_keys: Collection[str],
+) -> list[tuple[str, str, str | None, float]]:
+    """Sorted mode IDs and the generation of each successful in-scope dock.
+
+    A replacement can change every coordinate and score while preserving
+    the mode IDs. The writer commits the generation with the replacement
+    poses, so even status can identify it without reading coordinate blobs.
+    """
+    args: list[Any] = [receptor_key, box_key]
+    sql = (
+        "SELECT dk, group_concat(mode_index), run_id, created_at FROM ("
+        "SELECT p.dock_key AS dk, p.mode_index, d.run_id, d.created_at"
+        " FROM poses p JOIN docks d USING(dock_key)"
+        " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
+        + _scope(dock_keys, args, "d.dock_key", con=con)
+        + " ORDER BY p.dock_key, p.mode_index) GROUP BY dk ORDER BY dk"
+    )
+    return [(r[0], r[1], r[2], r[3]) for r in con.execute(sql, args)]
+
+
 def score_summary(
-    con: sqlite3.Connection, *, receptor_key: str, box_key: str
+    con: sqlite3.Connection,
+    *,
+    receptor_key: str,
+    box_key: str,
+    dock_keys: Collection[str] | None = None,
 ) -> dict[str, float] | None:
+    args: list[Any] = [receptor_key, box_key]
     rows = con.execute(
         "SELECT best_inter FROM docks WHERE receptor_key=? AND box_key=?"
-        " AND status='ok' AND best_inter IS NOT NULL ORDER BY best_inter",
-        (receptor_key, box_key),
+        " AND status='ok' AND best_inter IS NOT NULL"
+        + _scope(dock_keys, args, con=con)
+        + " ORDER BY best_inter",
+        args,
     ).fetchall()
     values = [r["best_inter"] for r in rows]
     if not values:
@@ -599,6 +745,7 @@ def list_docks(
     limit: int = 50,
     offset: int = 0,
     order: str = "score",
+    dock_keys: Collection[str] | None = None,
 ) -> list[sqlite3.Row]:
     # NULLs last: a failed dock has no score and must not head a "best" listing.
     order_sql = {
@@ -606,14 +753,8 @@ def list_docks(
         "fragment-id": "fragment_id ASC",
         "modes": "n_modes DESC",
     }.get(order, "best_inter IS NULL, best_inter ASC")
-    sql = (
-        "SELECT * FROM docks WHERE receptor_key=? AND box_key=?"
-        + (" AND status=?" if status else "")
-        + f" ORDER BY {order_sql} LIMIT ? OFFSET ?"
-    )
-    args: list[Any] = [receptor_key, box_key]
-    if status:
-        args.append(status)
+    where, args = _dock_filter(con, receptor_key, box_key, status, dock_keys)
+    sql = f"SELECT * FROM docks{where} ORDER BY {order_sql}, dock_key LIMIT ? OFFSET ?"
     args += [limit, offset]
     return con.execute(sql, args).fetchall()
 
@@ -624,11 +765,21 @@ def load_poses(
     receptor_key: str,
     box_key: str,
     dock_keys: Collection[str] | None = None,
+    mode_index: int | None = None,
+    limit: int | None = None,
 ) -> Iterator[sqlite3.Row]:
+    """Read successful poses in scope, applying the export limit after filtering."""
     args: list[Any] = [receptor_key, box_key]
     sql = (
-        "SELECT p.*, d.fragment_id FROM poses p JOIN docks d USING(dock_key)"
+        "SELECT p.*, d.fragment_id, d.ligand_key FROM poses p JOIN docks d USING(dock_key)"
         " WHERE d.receptor_key=? AND d.box_key=? AND d.status='ok'"
     )
     sql += _scope(dock_keys, args, "d.dock_key", con=con)
-    yield from con.execute(sql + " ORDER BY p.inter ASC", args)
+    if mode_index is not None:
+        sql += " AND p.mode_index=?"
+        args.append(mode_index)
+    sql += " ORDER BY p.inter, p.dock_key, p.mode_index"
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(limit)
+    yield from con.execute(sql, args)

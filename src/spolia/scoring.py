@@ -10,8 +10,8 @@ disagree about what a set is worth::
          + w_m * sum_{i<j} [n_contact >= t]  # merge mode only
          + w_v * V(S)                        # voxel union, weight 0 by default
 
-Reported as ``F(S)/k`` in kcal-equivalents per fragment, which is comparable
-across ``k`` where ``F`` is not.
+Reported as ``F(S)/k`` per fragment. Consensus quality is a dimensionless
+rank relative to the eligible poses in the current docking scope.
 
 **The score is not a predicted affinity.** Vina affinities are not additive
 across separate ligands -- each already carries its own desolvation and
@@ -34,6 +34,15 @@ from spolia.geometry import PairIndex, Pose, mask_union_size, overlap_fraction
 #: Heavy-atom count the ligand-efficiency term is rescaled to: the median
 #: Enamine fragment. Keeps q in kcal/mol-equivalents at every lambda.
 DEFAULT_HEAVY_ATOM_REF = 16
+
+DOCK_SCORE_NOTE = (
+    "best_inter is the primary engine's intermolecular score in kcal/mol for mode 0 "
+    "(first by total score). Differences below ~0.5 kcal/mol are within Vina's noise. "
+    "In consensus, best_vina_ligand_efficiency uses mode 0. best_vinardo and "
+    "best_vinardo_ligand_efficiency use the lowest Vinardo intermolecular score "
+    "across all rescored modes, which can come from a different mode. "
+    "Selection averages the two quality percentile ranks for each eligible consensus pose."
+)
 
 
 def pose_quality(
@@ -65,6 +74,64 @@ def ligand_efficiency(inter: float, n_heavy: int) -> float:
     return -inter / max(1, int(n_heavy))
 
 
+def ligand_efficiencies(
+    *,
+    score_fn: str,
+    inter: float | None,
+    n_heavy: int | None,
+    vinardo: float | None = None,
+) -> dict[str, float | None]:
+    """Report each engine's raw LE. A relative rank has no corresponding LE."""
+
+    def le(value: float | None) -> float | None:
+        return (
+            round(ligand_efficiency(value, n_heavy), 4)
+            if value is not None and n_heavy
+            else None
+        )
+
+    if score_fn == "consensus":
+        return {
+            "ligand_efficiency": None,
+            "vina_ligand_efficiency": le(inter),
+            "vinardo_ligand_efficiency": le(vinardo),
+        }
+    return {"ligand_efficiency": le(inter)}
+
+
+def dock_efficiencies(
+    best_inter: float | None, best_vinardo: float | None, n_heavy: int | None
+) -> dict[str, float | None]:
+    """Use mode 0 for the primary LE and the minimum rescore for Vinardo LE."""
+    primary = (
+        round(ligand_efficiency(best_inter, n_heavy), 4)
+        if best_inter is not None and n_heavy
+        else None
+    )
+    if best_vinardo is None:
+        return {"ligand_efficiency": primary}
+    return {
+        "ligand_efficiency": None,
+        "best_vina_ligand_efficiency": primary,
+        "best_vinardo_ligand_efficiency": (
+            round(ligand_efficiency(best_vinardo, n_heavy), 4) if n_heavy else None
+        ),
+    }
+
+
+def quality_method(score_fn: str) -> str:
+    return "mean_percentile_rank" if score_fn == "consensus" else "le_adjusted_inter"
+
+
+def _percentiles(values: list[float]) -> np.ndarray:
+    """Ascending zero-based midranks on [0, 1], with a neutral singleton."""
+    if len(values) <= 1:
+        return np.full(len(values), 0.5)
+    _, group, counts = np.unique(values, return_inverse=True, return_counts=True)
+    midranks = np.cumsum(counts) - (counts + 1) / 2
+    return midranks[group] / (len(values) - 1)
+
+
 @dataclass(slots=True)
 class SetScore:
     """A scored set, with every term kept separately for the report."""
@@ -77,13 +144,14 @@ class SetScore:
     subpocket_coverage: float
     link_coverage: float
     merge_bonus: float
-    voxel_coverage: float
+    voxel_coverage: float | None
     clashes: int
     min_centroid_dist: float
     subpockets: tuple[int, ...]
     implied_heavy_atoms: int
     feasible: bool = True
     violations: list[str] = field(default_factory=list)
+    score_fn: str = "vina"
 
     def to_dict(self, poses: list[Pose]) -> dict[str, Any]:
         chosen = [poses[i] for i in self.members]
@@ -96,7 +164,11 @@ class SetScore:
                 "subpocket_coverage": round(self.subpocket_coverage, 4),
                 "link_coverage": round(self.link_coverage, 4),
                 "merge_bonus": round(self.merge_bonus, 4),
-                "voxel_coverage": round(self.voxel_coverage, 4),
+                "voxel_coverage": (
+                    round(self.voxel_coverage, 4)
+                    if self.voxel_coverage is not None
+                    else None
+                ),
             },
             "geometry": {
                 "clashes": self.clashes,
@@ -112,9 +184,18 @@ class SetScore:
                     # up exactly, rather than guessing from the fragment id.
                     "dock_key": p.dock_key,
                     "mode_index": p.mode_index,
+                    "score_fn": self.score_fn,
+                    "quality_method": quality_method(self.score_fn),
                     "inter": round(p.inter, 3),
+                    "vinardo": round(p.vinardo, 3) if p.vinardo is not None else None,
+                    "quality": round(p.quality, 4),
                     "heavy_atoms": p.n_heavy,
-                    "ligand_efficiency": round(ligand_efficiency(p.inter, p.n_heavy), 4),
+                    **ligand_efficiencies(
+                        score_fn=self.score_fn,
+                        inter=p.inter,
+                        n_heavy=p.n_heavy,
+                        vinardo=p.vinardo,
+                    ),
                     "subpocket": p.subpocket,
                     "centroid": [round(float(c), 3) for c in p.centroid],
                 }
@@ -163,9 +244,12 @@ class SetScorer:
         pairs: PairIndex,
         *,
         score: ScoreConfig,
+        score_fn: str = "vina",
+        use_precomputed_quality: bool = False,
         constraints: ConstraintConfig,
         mode: str = "link",
         n_subpockets: int = 0,
+        occupied_subpockets: int | None = None,
         set_size: int = 3,
         voxel_masks: list[np.ndarray] | None = None,
         pocket_voxels: int = 0,
@@ -177,25 +261,62 @@ class SetScorer:
         self.constraints = constraints
         self.mode = mode
         self.n_subpockets = n_subpockets
+        # Only occupied regions can support exclusive assignment. Empty
+        # regions still count against the coverage objective.
+        self.occupied_subpockets = (
+            n_subpockets if occupied_subpockets is None else occupied_subpockets
+        )
         self.set_size = set_size
         self.voxel_masks = voxel_masks
         self.pocket_voxels = pocket_voxels
         self.bridgeable = bridgeable or set()
-        # Per-pose quality is fixed by the config, so compute it once.
-        self.quality = np.array(
-            [
-                pose_quality(
-                    p.inter,
-                    p.n_heavy,
-                    le_blend=score.le_blend,
-                    heavy_atom_ref=score.heavy_atom_ref,
+        self.score_fn = score_fn
+        self.quality_method = quality_method(score_fn)
+        if not use_precomputed_quality:
+            self._assign_quality()
+        self.quality = np.array([p.quality for p in poses], dtype=np.float64)
+
+    def _assign_quality(self) -> None:
+        """Rank the complete eligible population before any shortlist reductions."""
+        from spolia.core.errors import PosesNotCached
+
+        def quality(inter: float, heavy: int) -> float:
+            return pose_quality(
+                inter,
+                heavy,
+                le_blend=self.score.le_blend,
+                heavy_atom_ref=self.score.heavy_atom_ref,
+            )
+
+        if self.score_fn != "consensus":
+            for p in self.poses:
+                p.quality = quality(p.inter, p.n_heavy)
+            return
+
+        eligible: list[Pose] = []
+        vina: list[float] = []
+        vinardo: list[float] = []
+        for i, p in enumerate(self.poses):
+            if (
+                p.inter is None
+                or not math.isfinite(p.inter)
+                or p.vinardo is None
+                or not math.isfinite(p.vinardo)
+            ):
+                raise PosesNotCached(
+                    "Consensus requires finite Vina and Vinardo scores for every pose.",
+                    details={"dock_key": p.dock_key, "mode_index": p.mode_index},
+                    hint="Inspect spolia status --json and complete consensus docking before selecting.",
                 )
-                for p in poses
-            ],
-            dtype=np.float64,
-        )
-        for p, q in zip(poses, self.quality, strict=True):
-            p.quality = float(q)
+            if self.pose_is_admissible(i) is not None:
+                p.quality = 0.0
+                continue
+            eligible.append(p)
+            vina.append(quality(p.inter, p.n_heavy))
+            vinardo.append(quality(p.vinardo, p.n_heavy))
+        fused = (_percentiles(vina) + _percentiles(vinardo)) / 2
+        for p, rank in zip(eligible, fused, strict=True):
+            p.quality = float(rank)
 
     # --- hard filters -------------------------------------------------------
 
@@ -203,6 +324,11 @@ class SetScorer:
         """Pose-level hard filters, applied when building the shortlist."""
         p = self.poses[i]
         c = self.constraints
+        if self.score_fn == "consensus":
+            if p.inter > 0:
+                return f"repulsive_vina: {p.inter:.3f} > 0"
+            if p.vinardo is not None and p.vinardo > 0:
+                return f"repulsive_vinardo: {p.vinardo:.3f} > 0"
         if p.inter > c.max_affinity:
             return f"max_affinity: {p.inter:.3f} > {c.max_affinity}"
         if p.in_pocket < c.min_in_pocket_frac:
@@ -226,7 +352,7 @@ class SetScorer:
             return f"min_centroid_dist: {gap:.2f} < {c.min_centroid_dist}"
         if (
             c.subpocket_exclusive
-            and self.n_subpockets >= self.set_size
+            and self.occupied_subpockets >= self.set_size
             and a.subpocket >= 0
             and a.subpocket == b.subpocket
         ):
@@ -258,8 +384,8 @@ class SetScorer:
     ) -> tuple[float, tuple[int, ...]]:
         labels = tuple(self.poses[i].subpocket for i in members)
         distinct = {x for x in labels if x >= 0}
-        denom = max(1, min(self.set_size, self.n_subpockets or self.set_size))
-        return len(distinct) / denom, labels
+        denom = min(self.set_size, self.n_subpockets)
+        return len(distinct) / denom if denom else 0.0, labels
 
     def _link_components(self, members: tuple[int, ...]) -> int:
         """Connected components of the bridgeability graph over ``members``."""
@@ -287,19 +413,12 @@ class SetScorer:
             return 1.0
         return (k - self._link_components(members)) / (k - 1)
 
-    def _voxel_coverage(self, members: tuple[int, ...]) -> float:
-        """Voxel-union coverage. Computed for the report, weighted 0 by default.
-
-        Under a hard non-overlap constraint the union equals the sum by
-        construction, so this degenerates into a monotone function of total
-        fragment volume -- "pick the biggest fragments" -- which fights the
-        ligand-efficiency normalization. Useful to a chemist reading the
-        output; useless to the optimizer.
-        """
+    def _voxel_coverage(self, members: tuple[int, ...]) -> float | None:
+        """Fraction of receptor cavity voxels reached by any member."""
         if not self.voxel_masks or not self.pocket_voxels:
-            return 0.0
+            return None
         union = mask_union_size([self.voxel_masks[i] for i in members])
-        return min(1.0, union / self.pocket_voxels)
+        return union / self.pocket_voxels
 
     # --- the objective ------------------------------------------------------
 
@@ -326,7 +445,7 @@ class SetScorer:
             a, b = self.poses[i], self.poses[j]
             n_clash = self.pairs.clashes(i, j)
             clashes += n_clash
-            if n_clash:
+            if c.clash_mode == "soft" and n_clash:
                 overlap += overlap_fraction(n_clash, a.n_heavy, b.n_heavy)
             if (
                 self.mode == "merge"
@@ -349,7 +468,7 @@ class SetScorer:
                 )
             elif (
                 c.subpocket_exclusive
-                and self.n_subpockets >= self.set_size
+                and self.occupied_subpockets >= self.set_size
                 and a.subpocket >= 0
                 and a.subpocket == b.subpocket
             ):
@@ -378,10 +497,11 @@ class SetScorer:
             + w.subpocket_weight * sub_cov
             + (w.link_weight * link_cov if c.linkable == "soft" else 0.0)
             + w.merge_bonus * merge
-            + w.voxel_coverage_weight * voxel_cov
+            + w.voxel_coverage_weight * (voxel_cov or 0.0)
         )
         return SetScore(
             members=members,
+            score_fn=self.score_fn,
             total=total,
             per_fragment=total / max(1, len(members)),
             quality_sum=quality_sum,
@@ -399,24 +519,6 @@ class SetScorer:
         )
 
     # --- pose assignment ----------------------------------------------------
-
-    def best_pose_for(self, candidates: list[int], members: list[int]) -> int | None:
-        """Best feasible pose among ``candidates``, given ``members``.
-
-        Pose choice is kept out of the sampler: exposing it would multiply the
-        space by ``n_poses ** k`` (59,049 at k=5) to recover a few tenths of a
-        kcal/mol that sit inside the noise floor, and would push the problem
-        out of exhaustive-search range.
-        """
-        best, best_q = None, -math.inf
-        for i in candidates:
-            if self.pose_is_admissible(i) is not None:
-                continue
-            if not self.feasible(members, i):
-                continue
-            if self.quality[i] > best_q:
-                best, best_q = i, float(self.quality[i])
-        return best
 
     def largest_feasible(
         self, candidates: list[int], wanted: int, *, node_budget: int = 200_000
@@ -444,13 +546,23 @@ class SetScorer:
 
         def extend(members: list[int], start: int) -> bool:
             nonlocal best, nodes, exhausted
-            if len(members) > best[0]:
-                best = (len(members), tuple(members))
+            # Size can only increase. Disconnected prefixes can still be
+            # joined by a later pose, so only prune them at the target size.
+            chosen = tuple(members)
+            if self.constraints.max_linked_hac and members:
+                size = implied_linked_size([self.poses[i] for i in members])
+                if size["heavy_atoms"] > self.constraints.max_linked_hac:
+                    return False
+            connected = (
+                self.constraints.linkable != "hard" or self._link_components(chosen) <= 1
+            )
+            if connected and len(members) > best[0]:
+                best = (len(members), chosen)
             if len(members) >= wanted:
-                return True
+                return connected
             for pos in range(start, len(order)):
                 nodes += 1
-                if nodes > node_budget:
+                if exhausted or nodes > node_budget:
                     exhausted = True
                     return False
                 cand = order[pos]
@@ -464,31 +576,6 @@ class SetScorer:
 
         extend([], 0)
         # A budget exhaustion means "at least this many", not "exactly".
-        return (best[0] if not exhausted or best[0] >= wanted else -best[0]), best[1]
-
-    def polish(
-        self, members: list[int], alternatives: dict[int, list[int]], sweeps: int = 3
-    ) -> list[int]:
-        """Coordinate ascent over pose choice.
-
-        Greedy assignment is order dependent: if A's mode 0 blocks B's mode 0,
-        it can miss that A-mode2 plus B-mode0 is better overall. Sweeping each
-        slot against the others until nothing changes removes that, in a couple
-        of passes.
-        """
-        current = list(members)
-        for _ in range(sweeps):
-            changed = False
-            for slot in range(len(current)):
-                others = [m for n, m in enumerate(current) if n != slot]
-                options = alternatives.get(current[slot], [current[slot]])
-                pick = self.best_pose_for(options, others)
-                if pick is not None and pick != current[slot]:
-                    before = self.score_set(tuple(current)).total
-                    trial = list(current)
-                    trial[slot] = pick
-                    if self.score_set(tuple(trial)).total > before:
-                        current, changed = trial, True
-            if not changed:
-                break
-        return current
+        return (
+            best[0] if not exhausted or best[0] >= wanted else -max(1, best[0])
+        ), best[1]
